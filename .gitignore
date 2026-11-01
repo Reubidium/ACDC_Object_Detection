@@ -1,0 +1,16 @@
+# Downloaded dataset; retain its otherwise empty repository directory
+/data/ACDC/*
+!/data/ACDC/.gitkeep
+
+# Generated YOLO exports and timestamped training outputs
+/data/ACDC_YOLO*/
+/runs/
+
+# Downloaded archives and model checkpoints
+*.zip
+*.pt
+
+# Local Python/notebook and operating-system files
+__pycache__/
+.DS_Store
+
