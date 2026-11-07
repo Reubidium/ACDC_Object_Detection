@@ -120,19 +120,35 @@ class TrainingPreviews:
                 )(image=bgr)
                 rgb = np.ascontiguousarray(padded[:, :, ::-1].transpose(2, 0, 1))
                 image = torch.from_numpy(rgb).to(device=parameter.device, dtype=parameter.dtype)[None] / 255
-                refined = front(image)
-                contrast, brightness = front.settings(image)
+                fog_mask = torch.tensor(
+                    [Path(path).name.startswith("fog_")],
+                    dtype=torch.bool,
+                    device=image.device,
+                )
+                with torch.no_grad():
+                    refined = front(image, fog_mask=fog_mask)
+                    contrast, gamma, gains, tone, sharpness, defog = front.settings(image)
+
                 name = f"{index + 1:02d}_{Path(path).stem}"
                 _save_pair(image[0], refined[0], self.folder / f"epoch_{epoch:04d}", name, self.show)
-                rows.append([epoch, str(path), contrast.item(), brightness.item()])
+                rows.append([
+                    epoch, str(path), contrast.item(), gamma.item(),
+                    *gains.flatten().tolist(), *tone.flatten().tolist(),
+                    sharpness.item(), defog.item(), fog_mask.item(),
+                ])
         finally:
             front.train(was_training)
-        log = self.folder / "settings.csv"
+        log = self.folder / "filter_settings.csv"
         needs_header = not log.exists()
         with log.open("a", newline="") as handle:
             writer = csv.writer(handle)
             if needs_header:
-                writer.writerow(["epoch", "image", "contrast", "brightness"])
+                writer.writerow([
+                    "epoch", "image", "contrast", "gamma",
+                    "wb_red", "wb_green", "wb_blue",
+                    *[f"tone_{i}" for i in range(8)],
+                    "sharpness", "defog_strength", "defog_applied",
+                ])
             writer.writerows(rows)
         self.saved.add(epoch)
         print(f"IA preview: epoch {epoch} -> {self.folder / f'epoch_{epoch:04d}'}")

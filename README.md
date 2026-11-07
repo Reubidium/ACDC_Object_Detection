@@ -2,6 +2,34 @@
 
 The purpose of this initial commit is to demonstrate the data pipeline from the ACDC images and annotations to YOLO training and validation in the pilot notebook. It trains a YOLOv12 detector with a learned brightness and contrast adjustment CNN, followed by a plain YOLOv12 baseline for comparison. The CNN will eventually get updates to do more complex adjustments to the images.
 
+## First Edits (Panek 11/6/26)
+
+I added some of the more complex adustment to our version of IA-YOLOv12. I just did it real fast using AI so there is probably a good bit a room for improvements if we go through all the newly created filters and try tweaking parmeters and running full comparsions with and without all the different filters. I just wanted to have a running protype, and be able to show one run before our meeting with Liv. I also ran 2 different versions of a plain YOLOv12 model and 1 run of RT-DETR model. The included notebooks are rough and I have not had the time to go through all the notebooks or code and clean everything up. I will try to do that later and build a new better readme if I have the time. Below is a summary of the extra features that I built into the IA-YOLO code:
+
+### New Expanded Version of IA-YOLOv12
+
+We expanded the brightness-and-contrast prototype into six trainable filters ahead of pretrained YOLOv12m. A small CNN reads a 64 × 64 copy of each image and predicts 15 values. The filters act on the detector input in this order:
+
+| Filter | How it works |
+|---|---|
+| Defog | Learns the strength of dark-channel haze removal. An ACDC filename mask applies its output only to fog images. |
+| White balance | Scales RGB channels with three gains normalized to preserve neutral-gray luminance before clipping. |
+| Gamma | Brightens or darkens midtones with a learned exponent. |
+| Tone | Uses eight positive weights to shape a monotonic tone curve. |
+| Contrast | Blends in a luminance-based contrast adjustment. |
+| Sharpen | Adds detail from a Gaussian unsharp mask with learned strength. |
+
+The settings start close to identity. YOLO’s detection loss trains the filter predictor and detector together. We verified gradient flow, passed the fog mask through training and validation, and saved before/after previews and filter settings.
+
+**What the design achieved.** The full front end produced a small test AP gain with +0.25 ms mean latency in the paired benchmark, but training was much slower. On 40 fog validation images, switching defog on for the same checkpoint added only **0.20 pp mAP50–95**. This measures its inference effect. The model also uses dataset weather labels to gate defog, so these results assume the condition is known. The experiment used one seed.
+
+**What to try next.**
+
+- Train a five-filter variant with defog removed. Compare it across multiple seeds to see whether defog helps enough to justify its cost.
+- Compute defog only for fog images. The current mask selects its output after computing it for the batch. Time this change by weather.
+- Use the validation previews to check for clipping and excessive adjustments, especially in snow. Test tighter filter bounds and select them on validation before evaluating on held-out data.
+
+
 ## Current Project structure
 
 The core files and documentation included in the repository are:
