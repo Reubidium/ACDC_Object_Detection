@@ -1,6 +1,5 @@
 """
-Display images before and after adaptive adjustment from the Image Adaptive CNN.
-Records brightness and contrast settings during training.
+Saves before-and-after images and logs filter settings during training.
 """
 
 import csv
@@ -13,15 +12,15 @@ import torch
 from ultralytics.data.augment import LetterBox
 from ultralytics.utils import RANK
 
+from IA_YOLO import fog_mask_from_paths
 
-# New preview helper; no original IA-YOLO equivalent.
+
 def _picture(tensor):
     pixels = tensor.detach().float().cpu().clamp(0, 1)
     pixels = pixels.permute(1, 2, 0).numpy()
     return Image.fromarray(np.rint(255 * pixels).astype(np.uint8))
 
 
-# New preview helper; no original IA-YOLO equivalent.
 def _save_pair(before, after, folder, name, show):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -43,7 +42,6 @@ def _save_pair(before, after, folder, name, show):
 
 
 class TrainingPreviews:
-    # New training-monitor helper; no original IA-YOLO equivalent.
     def __init__(self, every=1, show=True):
         if not isinstance(every, int) or every < 1:
             raise ValueError("Preview interval must be a positive number of epochs.")
@@ -51,7 +49,6 @@ class TrainingPreviews:
         self.paths = []
         self.saved = set()
 
-    # New callback registration; no original IA-YOLO equivalent.
     def attach(self, model):
         previous = getattr(model, "_ia_training_previews", None)
         if previous is not None:
@@ -61,7 +58,6 @@ class TrainingPreviews:
         model.add_callback("on_train_end", self.finish)
         model._ia_training_previews = self
 
-    # New callback cleanup; no original IA-YOLO equivalent.
     def detach(self, model):
         for event, callback in (("on_train_start", self.start),
                                 ("on_train_epoch_end", self.epoch_end),
@@ -69,7 +65,6 @@ class TrainingPreviews:
             if callback in model.callbacks[event]:
                 model.callbacks[event].remove(callback)
 
-    # New fixed-scene selection; no original IA-YOLO equivalent.
     def start(self, trainer):
         if RANK not in {-1, 0}:
             return
@@ -86,17 +81,14 @@ class TrainingPreviews:
         self.folder = Path(trainer.save_dir) / "refinements" / "train"
         self._save(trainer, 0)
 
-    # New periodic callback; no original IA-YOLO equivalent.
     def epoch_end(self, trainer):
         epoch = trainer.epoch + 1
         if epoch == 1 or epoch % self.every == 0:
             self._save(trainer, epoch)
 
-    # New final-preview callback, including early stopping; no original equivalent.
     def finish(self, trainer):
         self._save(trainer, trainer.epoch + 1)
 
-    # New image logging; no original IA-YOLO equivalent. It only reads the frontend.
     @torch.inference_mode()
     def _save(self, trainer, epoch):
         if RANK not in {-1, 0} or epoch in self.saved or not self.paths:
@@ -105,6 +97,16 @@ class TrainingPreviews:
         network = getattr(network, "module", network)
         front = network.ia_frontend
         parameter = next(front.parameters())
+        has_defog = front.has_defog
+        if has_defog:
+            log = self.folder / "filter_settings.csv"
+            columns = [
+                "epoch", "image", "contrast", "gamma", "wb_red", "wb_green", "wb_blue",
+                *[f"tone_{i}" for i in range(8)], "sharpness", "defog_strength", "defog_applied",
+            ]
+        else:
+            log = self.folder / "settings.csv"
+            columns = ["epoch", "image", "contrast", "brightness"]
         was_training = front.training
         front.eval()
         rows = []
@@ -120,40 +122,45 @@ class TrainingPreviews:
                 )(image=bgr)
                 rgb = np.ascontiguousarray(padded[:, :, ::-1].transpose(2, 0, 1))
                 image = torch.from_numpy(rgb).to(device=parameter.device, dtype=parameter.dtype)[None] / 255
-                refined = front(image)
-                contrast, brightness = front.settings(image)
+                if has_defog:
+                    fog_mask = fog_mask_from_paths([path], image.device)
+                    refined = front(image, fog_mask=fog_mask)
+                    contrast, gamma, gains, tone, sharpness, defog = front.settings(image)
+                    values = [
+                        contrast.item(), gamma.item(), *gains.flatten().tolist(),
+                        *tone.flatten().tolist(), sharpness.item(), defog.item(), fog_mask.item(),
+                    ]
+                else:
+                    refined = front(image)
+                    contrast, brightness = front.settings(image)
+                    values = [contrast.item(), brightness.item()]
                 name = f"{index + 1:02d}_{Path(path).stem}"
                 _save_pair(image[0], refined[0], self.folder / f"epoch_{epoch:04d}", name, self.show)
-                rows.append([epoch, str(path), contrast.item(), brightness.item()])
+                rows.append([epoch, str(path), *values])
         finally:
             front.train(was_training)
-        log = self.folder / "settings.csv"
         needs_header = not log.exists()
         with log.open("a", newline="") as handle:
             writer = csv.writer(handle)
             if needs_header:
-                writer.writerow(["epoch", "image", "contrast", "brightness"])
+                writer.writerow(columns)
             writer.writerows(rows)
         self.saved.add(epoch)
         print(f"IA preview: epoch {epoch} -> {self.folder / f'epoch_{epoch:04d}'}")
 
 
 class _PredictionPreviews:
-    # New inference-monitor helper; no original IA-YOLO equivalent.
     def __init__(self):
         self.hook = None
         self.pair = None
         self.count = 0
 
-    # New hook setup, after YOLO warmup; no original IA-YOLO equivalent.
     def start(self, predictor):
         self.hook = predictor.model.model.ia_frontend.register_forward_hook(self.capture)
 
-    # New observation hook; no original equivalent. Returning None leaves output unchanged.
     def capture(self, module, inputs, output):
         self.pair = (inputs[0].detach().cpu(), output.detach().cpu())
 
-    # New per-image logging; no original IA-YOLO equivalent.
     def batch_end(self, predictor):
         if self.pair is None:
             raise RuntimeError("The IA frontend did not run for this prediction batch.")
@@ -164,7 +171,6 @@ class _PredictionPreviews:
             _save_pair(original, refined, Path(predictor.save_dir) / "refinements", name, show=True)
         self.pair = None
 
-    # New hook cleanup; no original IA-YOLO equivalent.
     def close(self):
         if self.hook is not None:
             self.hook.remove()
@@ -172,7 +178,6 @@ class _PredictionPreviews:
         self.pair = None
 
 
-# New prediction wrapper; no original IA-YOLO equivalent. The IA always stays enabled.
 def predict_with_previews(model, source, show_refinements=True, **kwargs):
     """Save detections; optionally save/display the exact IA output for every image."""
     if not hasattr(model.model, "ia_frontend"):
