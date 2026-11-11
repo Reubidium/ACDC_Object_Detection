@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from train_YOLO import train_yolo
-
+from train_ViT import train_rtdetr
 
 def train_experiment(settings, dataset_yaml, run_directory):
     """Train one experiment selected by run.py."""
@@ -16,4 +16,6 @@ def train_experiment(settings, dataset_yaml, run_directory):
 
     if model_type in {"yolo", "ia_yolo"}:
         return train_yolo(settings, dataset_yaml, run_directory)
+    if model_type == "rtdetr":
+        return train_rtdetr(settings, dataset_yaml, run_directory)
     raise ValueError(f"Unknown model type: {model_type!r}")
