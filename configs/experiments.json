@@ -1,13 +1,30 @@
 {
-    "batch_size": 128,
-    "image_size": 32,
-    "epochs": 400,
-    "learning_rate": 0.0003,
-    "weight_decay": 0.05,
-    "dropout": 0.1,
-    "gradient_clip_norm": 1.0,
+  "shared": {
     "seed": 8,
-    "dataloader_workers": 4,
-    "prefetch_factor": 4,
-    "train_split": 0.9
+    "train_split": 0.9,
+    "image_size": 1920,
+    "batch_size": 1,
+    "epochs": 100,
+    "patience": 20,
+    "augmentation": false
+  },
+  "experiments": {
+    "plain_yolo": {
+      "model": "yolo",
+      "checkpoint": "yolo12m.pt"
+    },
+    "ia_yolo": {
+      "model": "ia_yolo",
+      "checkpoint": "yolo12m.pt"
+    },
+    "rtdetr": {
+      "model": "rtdetr",
+      "checkpoint": "PekingU/rtdetr_v2_r18vd"
+    },
+    "yolo_augmented": {
+      "model": "yolo",
+      "checkpoint": "yolo12m.pt",
+      "augmentation": true
+    }
+  }
 }

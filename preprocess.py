@@ -1,3 +1,4 @@
+import yaml
 import constants
 import random
 import shutil
@@ -9,6 +10,7 @@ from pathlib import Path
 def get_image_path_and_id(dataset, image_index):
     record = dataset.records[image_index]
     return record["image_path"], record["image_id"]
+
 
 def get_training_validation_indexes(original_train_dataset, train_split, seed):
     train_indexes = []
@@ -45,6 +47,8 @@ def get_training_validation_indexes(original_train_dataset, train_split, seed):
         train_indexes.extend(training_for_weather)
         val_indexes.extend(validation_for_weather)
 
+    return train_indexes, val_indexes
+
 
 def read_setting(config, name, default):
     """Read a configuration value and print whether it came from JSON or a default."""
@@ -56,15 +60,13 @@ def read_setting(config, name, default):
 
 def read_preprocessing_settings():
     """Read preparation settings and print the values used for this dataset."""
-    config = load_config(Path("configs/experiment.json"))
+    config = load_config(Path("configs/experiments.json"))
+    shared = config.get("shared", {})
+    if not isinstance(shared, dict):
+        raise ValueError("The shared settings in configs/experiments.json must be a JSON object.")
     settings = {
-        "batch_size": read_setting(config, "batch_size", default=64),
-        "image_size": read_setting(config, "image_size", default=32),
-        "seed": read_setting(config, "seed", default=8),
-        "preprocessing_file": read_setting(
-            config, "preprocessing_file", "cifar100_preprocessing.pkl"
-        ),
-        "train_split": read_setting(config, "train_split", default=0.9),
+        "seed": read_setting(shared, "seed", default=8),
+        "train_split": read_setting(shared, "train_split", default=0.9),
     }
     settings["val_split"] = 1.0 - settings["train_split"]
     print(f"Using val_split = {settings['val_split']:.2f} (derived from train_split)")
@@ -97,9 +99,8 @@ def validate_existing_yolo_split_files(split_name_subset_dictionary):
                 raise ValueError(
                     f"Export stopped: {output_dir} contains files that do not belong "
                     f"to the current '{split_name}' split. "
-                    "In the setup cell, change YOLO_DATASET_PATH to a new folder, "
-                    'for example Path("./data/ACDC_YOLO_run2"), then rerun the notebook '
-                    "from the top. The notebook will create the new folders automatically."
+                    "Set YOLO_DATASET_PATH in constants.py to a new output folder, "
+                    "then rerun preprocess.py."
     )
 
 
@@ -181,6 +182,13 @@ def prepare_dataset():
     validate_existing_yolo_split_files(split_name_subset_dictionary)
 
     create_yolo_dataset(split_name_subset_dictionary)
+
+    with open(str((constants.YOLO_DATASET_PATH / "ACDC.yaml").resolve()), "w") as yaml_file:
+        yaml.safe_dump(constants.ACDC_YAML, yaml_file, sort_keys=False)
+
+    # Print the generated dataset YAML
+    with open(constants.YOLO_DATASET_PATH / "ACDC.yaml", "r") as yaml_file:
+        print(yaml_file.read())
 
 if __name__ == "__main__":
     prepare_dataset()
