@@ -1,0 +1,13 @@
+{
+    "batch_size": 128,
+    "image_size": 32,
+    "epochs": 400,
+    "learning_rate": 0.0003,
+    "weight_decay": 0.05,
+    "dropout": 0.1,
+    "gradient_clip_norm": 1.0,
+    "seed": 8,
+    "dataloader_workers": 4,
+    "prefetch_factor": 4,
+    "train_split": 0.9
+}
