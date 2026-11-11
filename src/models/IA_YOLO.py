@@ -8,7 +8,7 @@ import torch
 from ultralytics.nn.tasks import DetectionModel
 from ultralytics.models.yolo.detect import DetectionTrainer
 
-from image_adaptive_neural_network import ImageAdaptiveCNN
+from .image_adaptive_neural_network import ImageAdaptiveCNN
 
 
 class IADetectionModel(DetectionModel):

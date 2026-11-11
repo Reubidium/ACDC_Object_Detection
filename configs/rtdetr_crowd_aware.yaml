@@ -1,0 +1,31 @@
+experiment: rtdetr_v2_s_crowd_aware
+seed: 42
+model:
+  checkpoint: PekingU/rtdetr_v2_r18vd
+  image_size: 640
+  num_labels: 8
+  # Experimental rule: ignore same-class negative terms for unmatched queries.
+  crowd_policy: ignore_unmatched_same_class_crowd
+  crowd_ioa_threshold: 0.5
+data:
+  root: data/ACDC
+  image_root: data/rgb_anon_trainvaltest/rgb_anon
+  train_split: train
+  val_split: val
+training:
+  device: auto
+  epochs: 50
+  batch_size: 2
+  accumulation_steps: 4
+  learning_rate: 0.0001
+  backbone_learning_rate: 0.00001
+  weight_decay: 0.0001
+  max_grad_norm: 0.1
+  num_workers: 0
+  amp: true
+  horizontal_flip_probability: 0.5
+  patience: 10
+outputs:
+  logs: logs/rtdetr_crowd_aware
+  checkpoints: checkpoints/rtdetr_crowd_aware
+  figures: figures/rtdetr_crowd_aware

@@ -14,3 +14,17 @@
 __pycache__/
 .DS_Store
 
+
+# Extracted image archive and generated RT-DETR artifacts
+/data/rgb_anon_trainvaltest/
+/checkpoints/rtdetr/*/
+!/checkpoints/rtdetr/.gitkeep
+/logs/rtdetr/*/
+/figures/rtdetr/*/
+.venv/
+*.safetensors
+
+# Separate crowd-aware experiment outputs
+/checkpoints/rtdetr_crowd_aware/
+/logs/rtdetr_crowd_aware/
+/figures/rtdetr_crowd_aware/

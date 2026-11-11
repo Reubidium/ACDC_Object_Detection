@@ -1,7 +1,7 @@
 """
 Builds a custom dataset class for ACDC images and their object annotations.
 Validates image paths, classes, and bounding boxes. Loads each RGB image and
-its annotations.
+its annotations, including crowd boxes with their iscrowd flag.
 """
 
 from collections import defaultdict
@@ -16,16 +16,23 @@ CONDITIONS = ("fog", "night", "rain", "snow")
 
 
 class ACDCDetection:
-    """Read one official labeled split: image_set='train' or image_set='val'."""
+    """Read an official train, val, or unlabeled test split.
 
-    def __init__(self, root, image_set="train"):
+    Targets contain ``has_annotations``: True for labeled train/val images
+    (even with no objects), False for test images. Object metadata preserves
+    original COCO IDs and area; category IDs are not contiguous model labels.
+    """
+
+    def __init__(self, root, image_set="train", image_root=None):
         # Check for valid image set argument
-        if image_set not in ("train", "val"):
-            raise ValueError("Use image_set='train' or 'val'; official test has no public labels.")
+        if image_set not in ("train", "val", "test"):
+            raise ValueError("Use image_set='train', 'val', or 'test'.")
+        self.has_annotations = image_set != "test"
 
         # Check for the expected JSON file in the root directory or its subfolders.
         root = Path(root).expanduser().resolve()
-        filename = f"instancesonly_{image_set}_gt_detection.json"
+        suffix = "gt_detection" if self.has_annotations else "image_info"
+        filename = f"instancesonly_{image_set}_{suffix}.json"
         matches = [p for p in root.rglob(filename)
                    if not any(part.endswith("_ref") for part in p.parts)]
         if len(matches) != 1:
@@ -35,13 +42,14 @@ class ACDCDetection:
                 "'_gt_ref_detection' label different, normal reference images; do not rename them."
             )
 
-        # If no errors so far, "instancesonly_train_gt_detection.json" or "instancesonly_val_gt_detection.json" should exist
-        # Check that the number of images matches the official counts: 1600 for train, 406 for val
+        # Validate the complete official split, including unlabeled test images.
         with matches[0].open() as annotation_file:
             data = json.load(annotation_file)
-        expected_count = 1600 if image_set == "train" else 406
+        self.annotation_path = matches[0]
+        self.categories = data["categories"]
+        expected_count = {"train": 1600, "val": 406, "test": 2000}[image_set]
         if len(data["images"]) != expected_count:
-            raise ValueError(f"Official {image_set} needs {expected_count} labeled images.")
+            raise ValueError(f"Official {image_set} needs {expected_count} images.")
 
         # Check that the eight ACDC classes are present and unique
         categories = {category["id"]: category["name"] for category in data["categories"]}
@@ -52,11 +60,11 @@ class ACDCDetection:
         # so that the program does not need to keep recursively searching the disk for each image
         image_index = defaultdict(list)
 
-        image_folder = root / "rgb_anon"
+        image_folder = Path(image_root).expanduser().resolve() if image_root else root / "rgb_anon"
         image_paths = sorted(image_folder.rglob("*_rgb_anon.png"))
 
         for path in image_paths:
-            path_parts = path.relative_to(root).parts
+            path_parts = path.relative_to(image_folder).parts
 
             # Skip images inside reference folders
             reference_folder_found = False
@@ -147,12 +155,14 @@ class ACDCDetection:
                 filename=f"{condition}_{image_set}_{image_id:06d}_{source.stem}.png",
                 image_id=image_id, condition=condition, source_split=image_set,
                 width=width, height=height, objects=[],
+                has_annotations=self.has_annotations,
             )
             self.records.append(target)
             records_by_id[image_id] = target
 
-        # Attach annotations to their images, rejecting malformed boxes and ignored/crowd boxes
-        for annotation in data["annotations"]:
+        # Attach annotations to their images, validating boxes and retaining crowds
+        annotations = data["annotations"] if self.has_annotations else []
+        for annotation in annotations:
             image_id, category_id = annotation["image_id"], annotation["category_id"]
             
             # Check that the annotation references a known image and category ID
@@ -172,13 +182,18 @@ class ACDCDetection:
                     or left + width > target["width"] or top + height > target["height"]):
                 raise ValueError(f"Box falls outside image {image_id}: {box}")
             
-            # Reject boxes marked as "ignore" or "iscrowd" in the JSON
-            if annotation.get("iscrowd", 0) or annotation.get("ignore", 0):
+            # Explicitly ignored annotations remain excluded; crowd status alone is not a reason to skip.
+            if annotation.get("ignore", 0):
                 self.skipped_boxes += 1
                 continue
             
             # Store valid, non-ignored boxes as named objects on their image.
-            target["objects"].append(dict(name=categories[category_id], bbox=list(box)))
+            target["objects"].append(dict(
+                name=categories[category_id], bbox=list(box),
+                id=annotation["id"], category_id=category_id,
+                area=annotation["area"],
+                iscrowd=int(bool(annotation.get("iscrowd", 0))),
+            ))
 
     def __len__(self):
         """Return len(dataset)"""

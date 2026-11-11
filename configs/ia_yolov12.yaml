@@ -1,0 +1,3 @@
+# IA-YOLOv12 experiment configuration (shared entry-point integration pending).
+# Existing implementation: src/models/IA_YOLO.py and the pilot notebook.
+{}
