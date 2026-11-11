@@ -1,5 +1,6 @@
 """Train one configured ACDC detector and return its best checkpoint."""
 
+import torch
 from pathlib import Path
 from ultralytics import YOLO
 from IA_YOLO import IATrainer
@@ -9,8 +10,6 @@ def select_training_device(device):
     """Use the requested device, or select CUDA, MPS, then CPU."""
     if device != "auto":
         return device
-
-    import torch
 
     if torch.cuda.is_available():
         return "cuda"
