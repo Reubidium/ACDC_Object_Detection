@@ -5,6 +5,7 @@
 
 # Generated YOLO exports and timestamped training outputs
 /data/ACDC_YOLO*/
+/data/BDD100K_YOLO*/
 /runs/
 
 # Downloaded archives and model checkpoints
