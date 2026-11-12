@@ -4,6 +4,7 @@ import random
 import shutil
 from torch.utils.data import Subset
 from acdc_dataset import ACDCDetection, CLASSES as ACDC_CLASSES, CONDITIONS as ACDC_WEATHERS
+from BDD100k_dataset import BDD100kDetection
 from utils import load_config
 from pathlib import Path
 
@@ -73,7 +74,7 @@ def read_preprocessing_settings():
     return settings
 
 
-def validate_existing_yolo_split_files(split_name_subset_dictionary):
+def validate_existing_yolo_split_files(split_name_subset_dictionary, dataset_output_dir):
     """Check current exported files against the expected split contents before copying"""
     # Check every split before copying anything. Old exports must match this split
     for split_name, subset in split_name_subset_dictionary.items():
@@ -88,7 +89,7 @@ def validate_existing_yolo_split_files(split_name_subset_dictionary):
             ("images", expected_image_names),
             ("labels", expected_label_names),
         ):
-            output_dir = constants.YOLO_DATASET_PATH / folder_name / split_name
+            output_dir = dataset_output_dir / folder_name / split_name
             existing_names = set()
             if output_dir.is_dir():
                 existing_names = {
@@ -99,9 +100,9 @@ def validate_existing_yolo_split_files(split_name_subset_dictionary):
                 raise ValueError(
                     f"Export stopped: {output_dir} contains files that do not belong "
                     f"to the current '{split_name}' split. "
-                    "Set YOLO_DATASET_PATH in constants.py to a new output folder, "
+                    "Choose a new output folder for this dataset in constants.py, "
                     "then rerun preprocess.py."
-    )
+                )
 
 
 def acdc_box_to_yolo(box, image_width, image_height):
@@ -129,10 +130,10 @@ def get_YOLO_labels(image, objects):
 
     return sorted(yolo_labels)
 
-def create_yolo_dataset(split_name_subset_dictionary):
+def create_yolo_dataset(split_name_subset_dictionary, dataset_output_dir):
     for split_name, subset in split_name_subset_dictionary.items():
-        image_output_dir = constants.YOLO_DATASET_PATH / "images" / split_name
-        label_output_dir = constants.YOLO_DATASET_PATH / "labels" / split_name
+        image_output_dir = dataset_output_dir / "images" / split_name
+        label_output_dir = dataset_output_dir / "labels" / split_name
         image_output_dir.mkdir(parents=True, exist_ok=True)
         label_output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -148,12 +149,9 @@ def create_yolo_dataset(split_name_subset_dictionary):
             label_path.write_text(label_text, encoding="utf-8")
 
 
-def prepare_dataset():
+def prepare_ACDC_dataset():
     settings = read_preprocessing_settings()
-    
-    for split in ["train", "val", "test"]:
-        (constants.YOLO_DATASET_PATH / "images" / split).mkdir(parents=True, exist_ok=True)
-        (constants.YOLO_DATASET_PATH / "labels" / split).mkdir(parents=True, exist_ok=True)
+    output_dir = constants.YOLO_DATASET_PATH_ACDC
 
     ACDC_original_train_dataset = ACDCDetection(root=constants.ACDC_ROOT, image_set="train")    # Load original training images into custom dataset
     ACDC_test_dataset = ACDCDetection(root=constants.ACDC_ROOT, image_set="val")                # Official test set contains no labels. Load val as test images into cusotm dataset
@@ -179,16 +177,48 @@ def prepare_dataset():
     for split_name, subset in split_name_subset_dictionary.items():
         print(f"{split_name}: {len(subset)} images")
 
-    validate_existing_yolo_split_files(split_name_subset_dictionary)
+    validate_existing_yolo_split_files(split_name_subset_dictionary, output_dir)
 
-    create_yolo_dataset(split_name_subset_dictionary)
+    create_yolo_dataset(split_name_subset_dictionary, output_dir)
 
-    with open(str((constants.YOLO_DATASET_PATH / "ACDC.yaml").resolve()), "w") as yaml_file:
+    yaml_path = output_dir / "ACDC.yaml"
+    with yaml_path.open("w", encoding="utf-8") as yaml_file:
         yaml.safe_dump(constants.ACDC_YAML, yaml_file, sort_keys=False)
 
-    # Print the generated dataset YAML
-    with open(constants.YOLO_DATASET_PATH / "ACDC.yaml", "r") as yaml_file:
-        print(yaml_file.read())
+    print(yaml_path.read_text(encoding="utf-8"))
+
+
+def prepare_BDD100K_dataset():
+    output_dir = constants.YOLO_DATASET_PATH_BDD100K
+
+    BDD100K_train_dataset = BDD100kDetection(root=constants.BDD100K_ROOT, image_set="train")  # Load original training images into custom dataset
+    BDD100K_val_dataset = BDD100kDetection(root=constants.BDD100K_ROOT, image_set="val")      # Load original validation images into custom dataset
+    print("Skipped boxes outside the shared ACDC classes:",
+          BDD100K_train_dataset.skipped_boxes + BDD100K_val_dataset.skipped_boxes)
+
+    # Collect the datasets and print their sizes.
+    split_name_subset_dictionary = {
+        "train": Subset(BDD100K_train_dataset, range(len(BDD100K_train_dataset))),
+        "val": Subset(BDD100K_val_dataset, range(len(BDD100K_val_dataset))),
+    }
+    for split_name, subset in split_name_subset_dictionary.items():
+        print(f"{split_name}: {len(subset)} images")
+
+    validate_existing_yolo_split_files(split_name_subset_dictionary, output_dir)
+
+    create_yolo_dataset(split_name_subset_dictionary, output_dir)
+
+    yaml_path = output_dir / "BDD100K.yaml"
+    with yaml_path.open("w", encoding="utf-8") as yaml_file:
+        yaml.safe_dump(constants.BDD100K_YAML, yaml_file, sort_keys=False)
+
+    print(yaml_path.read_text(encoding="utf-8"))
+
+
+def main():
+    prepare_BDD100K_dataset()
+    prepare_ACDC_dataset()
+
 
 if __name__ == "__main__":
-    prepare_dataset()
+    main()
