@@ -5,7 +5,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 from utils import load_config
-from constants import ACDC_CLASSES, YOLO_DATASET_PATH
+from constants import ACDC_CLASSES, YOLO_DATASET_PATH_ACDC
 from train import train_experiment
 
 
@@ -128,7 +128,7 @@ def main(argv=None):
     if unknown_names:
         parser.error(f"Unknown experiment(s): {', '.join(unknown_names)}. Available: {available}") 
 
-    dataset_yaml = PROJECT_ROOT / YOLO_DATASET_PATH / "ACDC.yaml"
+    dataset_yaml = PROJECT_ROOT / YOLO_DATASET_PATH_ACDC / "ACDC.yaml"
     if not dataset_yaml.is_file():
         parser.error(f"Dataset config not found at {dataset_yaml}. Run preprocess.py first.")
 
