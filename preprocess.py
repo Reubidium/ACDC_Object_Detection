@@ -67,10 +67,10 @@ def read_preprocessing_settings():
         raise ValueError("The shared settings in configs/experiments.json must be a JSON object.")
     settings = {
         "seed": read_setting(shared, "seed", default=8),
-        "train_split": read_setting(shared, "train_split", default=0.9),
+        "ACDC_train_split": read_setting(shared, "ACDC_train_split", default=0.9),
     }
-    settings["val_split"] = 1.0 - settings["train_split"]
-    print(f"Using val_split = {settings['val_split']:.2f} (derived from train_split)")
+    settings["val_split"] = 1.0 - settings["ACDC_train_split"]
+    print(f"Using val_split = {settings['val_split']:.2f} (derived from ACDC_train_split)")
     return settings
 
 
