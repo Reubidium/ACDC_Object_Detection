@@ -4,7 +4,7 @@ from pathlib import Path
 from train_YOLO import train_yolo
 from train_ViT import train_rtdetr
 
-def train_experiment(settings, dataset_yaml, run_directory):
+def run_training(settings, dataset_yaml, run_directory):
     """Train one experiment selected by run.py."""
     dataset_yaml = Path(dataset_yaml).resolve()
     run_directory = Path(run_directory).resolve()

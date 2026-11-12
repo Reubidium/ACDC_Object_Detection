@@ -1,4 +1,4 @@
-"""Training and validation loops for the ACDC RT-DETRv2 detector."""
+"""Training and validation loops for the RT-DETRv2 detector."""
 
 from copy import deepcopy
 import csv
@@ -28,13 +28,16 @@ def read_rtdetr_dataset_config(dataset_yaml):
 
 
 class RTDetrDataset:
-    """Read the same exported PNGs and labels used by the YOLO trainers."""
+    """Read exported images and their YOLO-format labels."""
 
     def __init__(self, image_directory, processor, image_size):
         image_directory = Path(image_directory)
-        self.image_paths = sorted(image_directory.glob("*.png"))
+        self.image_paths = sorted(
+            path for path in image_directory.glob("*")
+            if path.is_file() and path.suffix.lower() in {".jpg", ".jpeg", ".png"}
+        )
         if not self.image_paths:
-            raise ValueError(f"No exported PNGs found in {image_directory}. Run preprocess.py first.")
+            raise ValueError(f"No exported images found in {image_directory}. Run preprocess.py first.")
         self.label_directory = image_directory.parent.parent / "labels" / image_directory.name
         self.processor = processor
         self.image_size = image_size

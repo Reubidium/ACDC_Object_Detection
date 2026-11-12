@@ -74,12 +74,20 @@ def read_preprocessing_settings():
     return settings
 
 
+def get_export_filename(record):
+    """Preserve BDD100K fog tags for IA-YOLO's fog mask."""
+    filename = record["filename"]
+    if record.get("weather") == "foggy":
+        return f"fog_{filename}"
+    return filename
+
+
 def validate_existing_yolo_split_files(split_name_subset_dictionary, dataset_output_dir):
     """Check current exported files against the expected split contents before copying"""
     # Check every split before copying anything. Old exports must match this split
     for split_name, subset in split_name_subset_dictionary.items():
         expected_image_names = {
-            subset.dataset.records[i]["filename"] for i in subset.indices
+            get_export_filename(subset.dataset.records[i]) for i in subset.indices
         }
         expected_label_names = {
             f"{Path(name).stem}.txt" for name in expected_image_names
@@ -139,7 +147,7 @@ def create_yolo_dataset(split_name_subset_dictionary, dataset_output_dir):
 
         for image, target in subset:
             # Get image and save it to the appropriate directory
-            image_filename = target["filename"]
+            image_filename = get_export_filename(target)
             shutil.copy2(target["image_path"], image_output_dir / image_filename)
 
             # Get YOLO labels, write them to a text file, save it to the appropriate directory
@@ -158,7 +166,9 @@ def prepare_ACDC_dataset():
     print("Skipped crowd/ignore boxes:",
           ACDC_original_train_dataset.skipped_boxes + ACDC_test_dataset.skipped_boxes)
 
-    train_indexes, val_indexes = get_training_validation_indexes(ACDC_original_train_dataset, settings["train_split"], settings["seed"])
+    train_indexes, val_indexes = get_training_validation_indexes(
+        ACDC_original_train_dataset, settings["ACDC_train_split"], settings["seed"]
+    )
 
     # Create datasets that select the chosen images
     train_dataset = Subset(ACDC_original_train_dataset, train_indexes)
