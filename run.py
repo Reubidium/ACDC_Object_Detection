@@ -169,6 +169,8 @@ def main(argv=None):
         settings.update(experiments[experiment_name])
         settings["image_size"] = settings["ACDC_image_size"]
         settings["batch_size"] = settings["ACDC_batch_size"]
+        settings["epochs"] = settings["ACDC_epochs"]
+        settings["patience"] = settings["ACDC_patience"]
         settings["cache"] = settings.get("ACDC_cache", False)
         run_directory, created_at = create_run_directory(experiment_name)
         configuration = {
@@ -182,6 +184,8 @@ def main(argv=None):
         bdd_settings = settings.copy()
         bdd_settings["image_size"] = bdd_settings["BDD100K_image_size"]
         bdd_settings["batch_size"] = bdd_settings["BDD100K_batch_size"]
+        bdd_settings["epochs"] = bdd_settings["BDD100K_epochs"]
+        bdd_settings["patience"] = bdd_settings["BDD100K_patience"]
         bdd_settings["cache"] = False
         bdd_configuration = configuration.copy()
         bdd_configuration.update({
