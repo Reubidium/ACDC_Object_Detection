@@ -15,4 +15,4 @@
 # Local Python/notebook and operating-system files
 __pycache__/
 .DS_Store
-
+.vscode/
