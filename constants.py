@@ -15,7 +15,6 @@ ACDC_YAML = {
     "nc": len(ACDC_CLASSES),
     "names": ACDC_CLASSES,
 }
-NUM_IMAGES_PER_WEATHER = 400
 
 BDD100K_ROOT = Path("./data/BDD100k")
 YOLO_DATASET_PATH_BDD100K = Path("./data/BDD100K_YOLO")

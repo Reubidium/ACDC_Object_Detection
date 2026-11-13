@@ -51,7 +51,7 @@ def save_run_configuration(run_directory, configuration):
         file.write("\n")
 
 
-def print_training_configuration(configuration, run_directory, shared, class_count):
+def print_training_configuration(configuration, run_directory, class_count):
     """Print the dataset, model, and training settings before launching a run."""
     settings = configuration["settings"]
     dataset_yaml = Path(configuration["dataset_yaml"])
@@ -69,12 +69,7 @@ def print_training_configuration(configuration, run_directory, shared, class_cou
             image_counts[split] = "Unavailable"
 
     if configuration["dataset"] == "ACDC":
-        train_split = shared.get("ACDC_train_split", 0.9)
-        split_details = (
-            f"  Configured split seed:         {shared.get('seed', 8)}\n"
-            f"  Configured training split:     {train_split:.1%}\n"
-            f"  Configured validation split:   {1 - train_split:.1%}\n"
-        )
+        split_details = "  Split source:                  ACDC train grouped by recording, official val as test\n"
     else:
         split_details = "  Split source:                  Official BDD100K train and validation\n"
     augmentation = "Enabled" if settings.get("augmentation") else "Disabled"
@@ -112,10 +107,10 @@ def print_training_configuration(configuration, run_directory, shared, class_cou
     )
 
 
-def train(run_directory, configuration, shared):
+def train(run_directory, configuration):
     """Train on one dataset and record the best validation checkpoint."""
     save_run_configuration(run_directory, configuration)
-    print_training_configuration(configuration, run_directory, shared, len(ACDC_CLASSES))
+    print_training_configuration(configuration, run_directory, len(ACDC_CLASSES))
 
     checkpoint = run_training(
         settings=configuration["settings"],
@@ -195,10 +190,10 @@ def main(argv=None):
         })
         bdd_run_directory = run_directory / "bdd100k_pretraining"
         bdd_run_directory.mkdir()
-        bdd_checkpoint = train(bdd_run_directory, bdd_configuration, shared)
+        bdd_checkpoint = train(bdd_run_directory, bdd_configuration)
         settings["checkpoint"] = str(bdd_checkpoint)
 
-        train(run_directory, configuration, shared)
+        train(run_directory, configuration)
 
 
 if __name__ == "__main__":

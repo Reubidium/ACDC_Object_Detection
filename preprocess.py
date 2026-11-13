@@ -1,77 +1,32 @@
 import yaml
 import constants
-import random
 import shutil
 from torch.utils.data import Subset
-from acdc_dataset import ACDCDetection, CLASSES as ACDC_CLASSES, CONDITIONS as ACDC_WEATHERS
+from acdc_dataset import ACDCDetection
 from BDD100k_dataset import BDD100kDetection
-from utils import load_config
 from pathlib import Path
 
-def get_image_path_and_id(dataset, image_index):
-    record = dataset.records[image_index]
-    return record["image_path"], record["image_id"]
+# Choose the smallest recording of each weather condition for validation. The rest of the images are used for training
+VALIDATION_RECORDINGS = {
+    "fog": "0476",
+    "night": "0351",
+    "rain": "0402",
+    "snow": "0122",
+}
 
 
-def get_training_validation_indexes(original_train_dataset, train_split, seed):
+def get_training_validation_indexes(dataset):
+    """Hold out every chapter of one recording per weather."""
     train_indexes = []
     val_indexes = []
-    random_generator = random.Random(seed)
-
-    for current_weather in ACDC_WEATHERS:
-        # Find the indices of all images with this weather condition
-        weather_indices = []
-        for image_index, record in enumerate(original_train_dataset.records):
-            if record["condition"] == current_weather:
-                weather_indices.append(image_index)
-
-        # Check that we found the expected number of images
-        if len(weather_indices) != constants.NUM_IMAGES_PER_WEATHER:
-            raise ValueError(
-                f"Expected {constants.NUM_IMAGES_PER_WEATHER} official training images for {current_weather}."
-            )
-
-        # Sort index values for reproducible shuffle behavior
-        weather_indices.sort(
-            key=lambda i: get_image_path_and_id(original_train_dataset, i)
-        )
-
-        # Reuse the seeded generator for a reproducible shuffle of each weather group.
-        random_generator.shuffle(weather_indices)
-
-        # Split indexes between training and validation
-        training_count = int(train_split * len(weather_indices))
-        training_for_weather = weather_indices[:training_count]
-        validation_for_weather = weather_indices[training_count:]
-
-        # Extend adds individual indices rather than a nested list
-        train_indexes.extend(training_for_weather)
-        val_indexes.extend(validation_for_weather)
-
+    for index, record in enumerate(dataset.records):
+        # The final four digits identify the recording across GoPro chapters
+        recording = Path(record["image_path"]).parent.name[-4:]
+        if recording == VALIDATION_RECORDINGS[record["condition"]]:
+            val_indexes.append(index)
+        else:
+            train_indexes.append(index)
     return train_indexes, val_indexes
-
-
-def read_setting(config, name, default):
-    """Read a configuration value and print whether it came from JSON or a default."""
-    value = config.get(name, default)
-    source = "JSON file" if name in config else "default; no JSON value loaded"
-    print(f"Using {name} = {value} ({source})")
-    return value
-
-
-def read_preprocessing_settings():
-    """Read preparation settings and print the values used for this dataset."""
-    config = load_config(Path("configs/experiments.json"))
-    shared = config.get("shared", {})
-    if not isinstance(shared, dict):
-        raise ValueError("The shared settings in configs/experiments.json must be a JSON object.")
-    settings = {
-        "seed": read_setting(shared, "seed", default=8),
-        "ACDC_train_split": read_setting(shared, "ACDC_train_split", default=0.9),
-    }
-    settings["val_split"] = 1.0 - settings["ACDC_train_split"]
-    print(f"Using val_split = {settings['val_split']:.2f} (derived from ACDC_train_split)")
-    return settings
 
 
 def get_export_filename(record):
@@ -158,7 +113,6 @@ def create_yolo_dataset(split_name_subset_dictionary, dataset_output_dir):
 
 
 def prepare_ACDC_dataset():
-    settings = read_preprocessing_settings()
     output_dir = constants.YOLO_DATASET_PATH_ACDC
 
     ACDC_original_train_dataset = ACDCDetection(root=constants.ACDC_ROOT, image_set="train")    # Load original training images into custom dataset
@@ -166,9 +120,7 @@ def prepare_ACDC_dataset():
     print("Skipped crowd/ignore boxes:",
           ACDC_original_train_dataset.skipped_boxes + ACDC_test_dataset.skipped_boxes)
 
-    train_indexes, val_indexes = get_training_validation_indexes(
-        ACDC_original_train_dataset, settings["ACDC_train_split"], settings["seed"]
-    )
+    train_indexes, val_indexes = get_training_validation_indexes(ACDC_original_train_dataset)
 
     # Create datasets that select the chosen images
     train_dataset = Subset(ACDC_original_train_dataset, train_indexes)
@@ -186,8 +138,6 @@ def prepare_ACDC_dataset():
     }
     for split_name, subset in split_name_subset_dictionary.items():
         print(f"{split_name}: {len(subset)} images")
-
-    validate_existing_yolo_split_files(split_name_subset_dictionary, output_dir)
 
     create_yolo_dataset(split_name_subset_dictionary, output_dir)
 

@@ -1,7 +1,6 @@
 {
   "shared": {
     "seed": 8,
-    "ACDC_train_split": 0.9,
     "BDD100K_image_size": 1280,
     "BDD100K_batch_size": 2,
     "BDD100K_epochs": 30,
