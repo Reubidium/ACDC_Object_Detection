@@ -1,3 +1,4 @@
+import argparse
 import yaml
 import constants
 import shutil
@@ -176,8 +177,18 @@ def prepare_BDD100K_dataset():
 
 
 def main():
-    prepare_BDD100K_dataset()
-    prepare_ACDC_dataset()
+    parser = argparse.ArgumentParser(description="Create YOLO datasets.")
+    parser.add_argument(
+        "--dataset",
+        choices=("acdc", "bdd100k"),
+        help="Create only the selected dataset. By default, create both.",
+    )
+    args = parser.parse_args()
+
+    if args.dataset in (None, "bdd100k"):
+        prepare_BDD100K_dataset()
+    if args.dataset in (None, "acdc"):
+        prepare_ACDC_dataset()
 
 
 if __name__ == "__main__":
