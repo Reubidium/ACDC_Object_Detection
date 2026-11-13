@@ -150,7 +150,7 @@ def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
     """Predict on the held-out images and return boxes in original image pixels."""
     from transformers import RTDetrImageProcessor, RTDetrV2ForObjectDetection
 
-    from train_ViT import RTDetrDataset
+    from train_ViT import RTDetrDataset, clip_rtdetr_detections
 
     processor = RTDetrImageProcessor.from_pretrained(checkpoint, local_files_only=True)
     model = RTDetrV2ForObjectDetection.from_pretrained(checkpoint, local_files_only=True)
@@ -175,16 +175,11 @@ def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
                 outputs, threshold=SCORE_THRESHOLD, target_sizes=target_sizes
             )[0]
 
-        # Clip away the padding, then undo the resize on each axis.
-        boxes = detections["boxes"].detach().to(device="cpu", dtype=torch.float32).clone()
-        boxes[:, 0::2].clamp_(0, resized_width).mul_(original_width / resized_width)
-        boxes[:, 1::2].clamp_(0, resized_height).mul_(original_height / resized_height)
-        valid = (boxes[:, 2] > boxes[:, 0]) & (boxes[:, 3] > boxes[:, 1])
-        predictions[image_path.name] = {
-            "boxes": boxes[valid],
-            "labels": detections["labels"].to(device="cpu", dtype=torch.int64)[valid],
-            "scores": detections["scores"].to(device="cpu", dtype=torch.float32)[valid],
-        }
+        clipped = clip_rtdetr_detections(detections, resized_width, resized_height)
+        # Undo the resize to match test labels in original image pixels.
+        clipped["boxes"][:, 0::2].mul_(original_width / resized_width)
+        clipped["boxes"][:, 1::2].mul_(original_height / resized_height)
+        predictions[image_path.name] = clipped
 
     return predictions
 

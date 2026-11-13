@@ -103,14 +103,19 @@ class RTDetrDataset:
             do_pad=False,
             return_tensors="pt",
         )
-        return {"pixel_values": encoded["pixel_values"][0], "labels": encoded["labels"][0]}
+        return {
+            "pixel_values": encoded["pixel_values"][0],
+            "labels": encoded["labels"][0],
+            "image_size": (width, height),
+        }
 
 
 def collate_rtdetr(examples):
-    """Stack image tensors and retain each image's separate label dictionary."""
+    """Stack image tensors and retain the labels and unpadded size of each image."""
     return {
         "pixel_values": torch.stack([example["pixel_values"] for example in examples]),
         "labels": [example["labels"] for example in examples],
+        "image_sizes": [example["image_size"] for example in examples],
     }
 
 
@@ -197,6 +202,19 @@ def train_loop(loader, model, optimizer, scheduler, scaler, device, settings):
     return total_loss / images_seen
 
 
+def clip_rtdetr_detections(detection, width, height):
+    """Clip decoded boxes to the unpadded image and remove boxes with no area."""
+    boxes = detection["boxes"].detach().to(device="cpu", dtype=torch.float32).clone()
+    boxes[:, 0::2].clamp_(0, width)
+    boxes[:, 1::2].clamp_(0, height)
+    valid = (boxes[:, 2] > boxes[:, 0]) & (boxes[:, 3] > boxes[:, 1])
+    return {
+        "boxes": boxes[valid],
+        "labels": detection["labels"].detach().to(device="cpu", dtype=torch.int64)[valid],
+        "scores": detection["scores"].detach().to(device="cpu", dtype=torch.float32)[valid],
+    }
+
+
 @torch.inference_mode()
 def eval_loop(loader, model, processor, metric, device):
     """Calculate validation AP using the same coordinate space for both sets of boxes."""
@@ -206,20 +224,21 @@ def eval_loop(loader, model, processor, metric, device):
     metric.reset()
     for batch in loader:
         outputs = model(pixel_values=batch["pixel_values"].to(device, non_blocking=True))
-        sizes = torch.stack([label["orig_size"] for label in batch["labels"]])
+        # Decode against the padded canvas before clipping to the real image.
+        padded_sizes = torch.stack([label["orig_size"] for label in batch["labels"]])
         predictions = processor.post_process_object_detection(
-            outputs, threshold=0.0, target_sizes=sizes.to(device)
+            outputs, threshold=0.0, target_sizes=padded_sizes.to(device)
         )
 
         targets = []
-        for label, size in zip(batch["labels"], sizes, strict=True):
+        for label, size in zip(batch["labels"], padded_sizes, strict=True):
             height, width = size.tolist()
             boxes = box_convert(label["boxes"], in_fmt="cxcywh", out_fmt="xyxy")
             boxes = boxes * boxes.new_tensor([width, height, width, height])
             targets.append({"boxes": boxes, "labels": label["class_labels"]})
         predictions = [
-            {name: value.detach().cpu() for name, value in detection.items()}
-            for detection in predictions
+            clip_rtdetr_detections(detection, width, height)
+            for detection, (width, height) in zip(predictions, batch["image_sizes"], strict=True)
         ]
         metric.update(predictions, targets)
 
