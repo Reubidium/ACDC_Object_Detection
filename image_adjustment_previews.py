@@ -12,8 +12,6 @@ import torch
 from ultralytics.data.augment import LetterBox
 from ultralytics.utils import RANK
 
-from IA_YOLO import fog_mask_from_paths
-
 
 def _picture(tensor):
     pixels = tensor.detach().float().cpu().clamp(0, 1)
@@ -102,7 +100,7 @@ class TrainingPreviews:
             log = self.folder / "filter_settings.csv"
             columns = [
                 "epoch", "image", "contrast", "gamma", "wb_red", "wb_green", "wb_blue",
-                *[f"tone_{i}" for i in range(8)], "sharpness", "defog_strength", "defog_applied",
+                *[f"tone_{i}" for i in range(8)], "sharpness", "defog_strength",
             ]
         else:
             log = self.folder / "settings.csv"
@@ -122,16 +120,14 @@ class TrainingPreviews:
                 )(image=bgr)
                 rgb = np.ascontiguousarray(padded[:, :, ::-1].transpose(2, 0, 1))
                 image = torch.from_numpy(rgb).to(device=parameter.device, dtype=parameter.dtype)[None] / 255
+                refined = front(image)
                 if has_defog:
-                    fog_mask = fog_mask_from_paths([path], image.device)
-                    refined = front(image, fog_mask=fog_mask)
                     contrast, gamma, gains, tone, sharpness, defog = front.settings(image)
                     values = [
                         contrast.item(), gamma.item(), *gains.flatten().tolist(),
-                        *tone.flatten().tolist(), sharpness.item(), defog.item(), fog_mask.item(),
+                        *tone.flatten().tolist(), sharpness.item(), defog.item(),
                     ]
                 else:
-                    refined = front(image)
                     contrast, brightness = front.settings(image)
                     values = [contrast.item(), brightness.item()]
                 name = f"{index + 1:02d}_{Path(path).stem}"

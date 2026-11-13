@@ -49,7 +49,7 @@ class ImageAdaptiveCNN(nn.Module):
         defog_strength = 0.95 * torch.sigmoid(4.0 * raw[:, 14:15] - 4.0)
         return contrast, gamma, gains, tone_weights, sharpness, defog_strength
 
-    def forward(self, images, fog_mask=None):
+    def forward(self, images):
         settings = self.settings(images)
         if not self.has_defog:
             contrast, brightness = settings
@@ -57,16 +57,7 @@ class ImageAdaptiveCNN(nn.Module):
 
         contrast, gamma, gains, tone_weights, sharpness, defog_strength = settings
 
-        # Run the expensive haze estimate only on the fog images in this batch.
-        if fog_mask is not None:
-            fog_indices = fog_mask.nonzero(as_tuple=True)[0]
-            if fog_indices.numel():
-                defogged = self._apply_defog(
-                    images.index_select(0, fog_indices),
-                    defog_strength.index_select(0, fog_indices),
-                )
-                images = images.index_copy(0, fog_indices, defogged.to(images.dtype))
-
+        images = self._apply_defog(images, defog_strength).to(images.dtype)
         balanced = (images * gains).clamp(0, 1)
         corrected = balanced.clamp_min(1e-6).pow(gamma)
         corrected = torch.where(balanced > 0, corrected, 0.0)

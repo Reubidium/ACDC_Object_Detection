@@ -31,7 +31,7 @@ def get_training_validation_indexes(dataset):
 
 
 def get_export_filename(record):
-    """Preserve BDD100K fog tags for IA-YOLO's fog mask."""
+    """Preserve BDD100K fog tags for preview selection."""
     filename = record["filename"]
     if record.get("weather") == "foggy":
         return f"fog_{filename}"

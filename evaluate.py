@@ -94,12 +94,9 @@ def predict_yolo(checkpoint, dataset_yaml, settings, device, class_names):
     from ultralytics import YOLO
     from ultralytics.models.yolo.detect import DetectionValidator
 
-    from IA_YOLO import IAValidator
-
     predictions = {}
-    base_validator = IAValidator if settings["model"] == "ia_yolo" else DetectionValidator
 
-    class TestValidator(base_validator):
+    class TestValidator(DetectionValidator):
         """Reuse test preprocessing and collect detections for the shared AP calculation."""
 
         def get_desc(self):
