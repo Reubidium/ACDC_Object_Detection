@@ -2,13 +2,13 @@
   "shared": {
     "seed": 8,
     "BDD100K_image_size": 1280,
-    "BDD100K_batch_size": 2,
+    "BDD100K_batch_size": 8,
     "BDD100K_epochs": 30,
     "BDD100K_patience": 7,
     "ACDC_image_size": 1920,
     "ACDC_batch_size": 1,
     "ACDC_epochs": 100,
-    "ACDC_patience": 20,
+    "ACDC_patience": 10,
     "augmentation": false,
     "effective_batch_size": 64,
     "optimizer": "AdamW",
@@ -26,11 +26,12 @@
   "experiments": {
     "plain_yolo": {
       "model": "yolo",
-      "checkpoint": "yolo12m.pt"
+      "checkpoint": "yolo12s.pt",
+      "ACDC_batch_size": 2
     },
     "ia_yolo": {
       "model": "ia_yolo",
-      "checkpoint": "yolo12m.pt",
+      "checkpoint": "yolo12s.pt",
       "preview_every": 5
     },
     "rtdetr": {
@@ -42,8 +43,9 @@
     },
     "yolo_augmented": {
       "model": "yolo",
-      "checkpoint": "yolo12m.pt",
+      "checkpoint": "yolo12s.pt",
       "augmentation": true,
+      "ACDC_batch_size": 2,
       "augmentation_settings": {
         "hsv_h": 0.015,
         "hsv_s": 0.7,
