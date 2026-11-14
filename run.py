@@ -95,6 +95,8 @@ def print_training_configuration(configuration, run_directory, class_count):
         f"  Maximum epochs:                {settings['epochs']}\n"
         f"  Early stopping patience:       {settings.get('patience', 'Trainer default')}\n"
         f"  Learning rate:                 {settings.get('learning_rate', 'Trainer default')}\n"
+        f"  Warmup epochs:                 {settings.get('warmup_epochs', 3.0)}\n"
+        f"  Warmup bias learning rate:     {settings.get('warmup_bias_lr', 0.0)}\n"
         f"  Optimizer:                     {settings.get('optimizer', 'Trainer default')}\n"
         f"  Weight decay:                  {settings.get('weight_decay', 'Trainer default')}\n"
         f"  Augmentation:                  {augmentation}\n"
