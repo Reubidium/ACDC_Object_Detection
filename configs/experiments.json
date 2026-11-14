@@ -13,6 +13,8 @@
     "effective_batch_size": 64,
     "optimizer": "AdamW",
     "learning_rate": 0.0001,
+    "warmup_epochs": 3.0,
+    "warmup_bias_lr": 0.0,
     "weight_decay": 0.0005,
     "device": "auto",
     "dataloader_workers": 4,

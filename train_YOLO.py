@@ -53,6 +53,8 @@ def create_yolo_training_arguments(settings, dataset_yaml, run_directory, device
         "patience": settings["patience"],
         "optimizer": settings["optimizer"],
         "lr0": settings["learning_rate"],
+        "warmup_epochs": settings.get("warmup_epochs", 3.0),
+        "warmup_bias_lr": settings.get("warmup_bias_lr", 0.0),
         "weight_decay": settings["weight_decay"],
         "seed": settings["seed"],
         "deterministic": settings["deterministic"],
