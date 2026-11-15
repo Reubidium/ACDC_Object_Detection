@@ -157,13 +157,22 @@ def main(argv=None):
 
     acdc_dataset_yaml = PROJECT_ROOT / YOLO_DATASET_PATH_ACDC / "ACDC.yaml"
     bdd_dataset_yaml = PROJECT_ROOT / YOLO_DATASET_PATH_BDD100K / "BDD100K.yaml"
-    for dataset_yaml in (bdd_dataset_yaml, acdc_dataset_yaml):
-        if not dataset_yaml.is_file():
-            parser.error(f"Dataset config not found at {dataset_yaml}. Run preprocess.py first.")
-
+    selected_settings = []
     for experiment_name in selected_names:
         settings = shared.copy()
         settings.update(experiments[experiment_name])
+        if not isinstance(settings.setdefault("ACDC_dataset_only", False), bool):
+            parser.error(f"ACDC_dataset_only must be true or false for {experiment_name}.")
+        selected_settings.append((experiment_name, settings))
+
+    required_datasets = [acdc_dataset_yaml]
+    if any(not settings["ACDC_dataset_only"] for _, settings in selected_settings):
+        required_datasets.append(bdd_dataset_yaml)
+    for dataset_yaml in required_datasets:
+        if not dataset_yaml.is_file():
+            parser.error(f"Dataset config not found at {dataset_yaml}. Run preprocess.py first.")
+
+    for experiment_name, settings in selected_settings:
         settings["image_size"] = settings["ACDC_image_size"]
         settings["batch_size"] = settings["ACDC_batch_size"]
         settings["epochs"] = settings["ACDC_epochs"]
@@ -178,22 +187,23 @@ def main(argv=None):
             "settings": settings,
         }
 
-        bdd_settings = settings.copy()
-        bdd_settings["image_size"] = bdd_settings["BDD100K_image_size"]
-        bdd_settings["batch_size"] = bdd_settings["BDD100K_batch_size"]
-        bdd_settings["epochs"] = bdd_settings["BDD100K_epochs"]
-        bdd_settings["patience"] = bdd_settings["BDD100K_patience"]
-        bdd_settings["cache"] = False
-        bdd_configuration = configuration.copy()
-        bdd_configuration.update({
-            "dataset": "BDD100K",
-            "dataset_yaml": str(bdd_dataset_yaml),
-            "settings": bdd_settings,
-        })
-        bdd_run_directory = run_directory / "bdd100k_pretraining"
-        bdd_run_directory.mkdir()
-        bdd_checkpoint = train(bdd_run_directory, bdd_configuration)
-        settings["checkpoint"] = str(bdd_checkpoint)
+        if not settings["ACDC_dataset_only"]:
+            bdd_settings = settings.copy()
+            bdd_settings["image_size"] = bdd_settings["BDD100K_image_size"]
+            bdd_settings["batch_size"] = bdd_settings["BDD100K_batch_size"]
+            bdd_settings["epochs"] = bdd_settings["BDD100K_epochs"]
+            bdd_settings["patience"] = bdd_settings["BDD100K_patience"]
+            bdd_settings["cache"] = False
+            bdd_configuration = configuration.copy()
+            bdd_configuration.update({
+                "dataset": "BDD100K",
+                "dataset_yaml": str(bdd_dataset_yaml),
+                "settings": bdd_settings,
+            })
+            bdd_run_directory = run_directory / "bdd100k_pretraining"
+            bdd_run_directory.mkdir()
+            bdd_checkpoint = train(bdd_run_directory, bdd_configuration)
+            settings["checkpoint"] = str(bdd_checkpoint)
 
         train(run_directory, configuration)
 

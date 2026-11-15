@@ -1,5 +1,6 @@
 {
   "shared": {
+    "ACDC_dataset_only": false,
     "seed": 8,
     "BDD100K_image_size": 1280,
     "BDD100K_batch_size": 8,
