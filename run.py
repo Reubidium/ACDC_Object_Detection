@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 from utils import load_config
 from constants import ACDC_CLASSES, YOLO_DATASET_PATH_ACDC, YOLO_DATASET_PATH_BDD100K
@@ -44,10 +45,25 @@ def create_run_directory(experiment_name):
 
 
 def save_run_configuration(run_directory, configuration):
-    """Save the merged settings and the checkpoint path when available."""
+    """Save configuration paths relative to the project root."""
+    stored_configuration = configuration.copy()
+    for key in ("dataset_yaml", "best_checkpoint"):
+        if key in stored_configuration:
+            path = Path(stored_configuration[key])
+            if path.is_absolute():
+                stored_configuration[key] = os.path.relpath(path, PROJECT_ROOT)
+
+    settings = stored_configuration.get("settings")
+    if isinstance(settings, dict) and "checkpoint" in settings:
+        settings = settings.copy()
+        checkpoint = Path(settings["checkpoint"])
+        if checkpoint.is_absolute():
+            settings["checkpoint"] = os.path.relpath(checkpoint, PROJECT_ROOT)
+        stored_configuration["settings"] = settings
+
     configuration_path = run_directory / "configuration.json"
     with configuration_path.open("w", encoding="utf-8") as file:
-        json.dump(configuration, file, indent=2)
+        json.dump(stored_configuration, file, indent=2)
         file.write("\n")
 
 

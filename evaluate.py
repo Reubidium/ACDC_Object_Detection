@@ -27,15 +27,21 @@ def load_run_configuration(run_directory):
     checkpoint_path = configuration.get("best_checkpoint")
     if not checkpoint_path:
         raise ValueError(f"No best checkpoint recorded in {configuration_path}. Finish training first.")
-    checkpoint = Path(checkpoint_path)
+    checkpoint = resolve_configuration_path(checkpoint_path)
     if not checkpoint.exists():
         raise FileNotFoundError(f"Best checkpoint not found at {checkpoint}")
 
-    dataset_yaml = Path(configuration["dataset_yaml"])
+    dataset_yaml = resolve_configuration_path(configuration["dataset_yaml"])
     if not dataset_yaml.is_file():
         raise FileNotFoundError(f"Dataset YAML not found at {dataset_yaml}. Run preprocess.py first.")
 
     return configuration, checkpoint, dataset_yaml
+
+
+def resolve_configuration_path(path):
+    """Resolve a saved path from the project root, preserving legacy absolute paths."""
+    path = Path(path)
+    return path if path.is_absolute() else (PROJECT_ROOT / path).resolve()
 
 
 def load_test_data(dataset_yaml):
