@@ -191,7 +191,7 @@ def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
 
 
 def compute_average_precision(predictions, targets, weather_groups, class_names):
-    """Compute per-class AP and mean AP for each weather subset."""
+    """Compute overall, per-class, and per-weather AP scores."""
 
     def compute_map(image_names, class_metrics=False):
         metric = MeanAveragePrecision(
@@ -211,6 +211,8 @@ def compute_average_precision(predictions, targets, weather_groups, class_names)
     ))
 
     rows = []
+    rows.append(("overall", "all", len(targets), scores["map"].item()))
+
     for class_id, class_name in enumerate(class_names):
         ap = class_ap.get(class_id, -1.0)
         image_count = sum(bool((target["labels"] == class_id).any()) for target in targets.values())
