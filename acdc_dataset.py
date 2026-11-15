@@ -146,12 +146,12 @@ class ACDCDetection:
                 image_path=str(source),
                 filename=f"{condition}_{image_set}_{image_id:06d}_{source.stem}.png",
                 image_id=image_id, condition=condition, source_split=image_set,
-                width=width, height=height, objects=[],
+                width=width, height=height, objects=[], crowd_objects=[],
             )
             self.records.append(target)
             records_by_id[image_id] = target
 
-        # Attach annotations to their images, rejecting malformed boxes and ignored/crowd boxes
+        # Keep crowd boxes separate from individual training targets.
         for annotation in data["annotations"]:
             image_id, category_id = annotation["image_id"], annotation["category_id"]
             
@@ -172,13 +172,14 @@ class ACDCDetection:
                     or left + width > target["width"] or top + height > target["height"]):
                 raise ValueError(f"Box falls outside image {image_id}: {box}")
             
-            # Reject boxes marked as "ignore" or "iscrowd" in the JSON
-            if annotation.get("iscrowd", 0) or annotation.get("ignore", 0):
+            obj = dict(name=categories[category_id], bbox=list(box))
+            if annotation.get("iscrowd", 0):
+                target["crowd_objects"].append(obj)
                 self.skipped_boxes += 1
-                continue
-            
-            # Store valid, non-ignored boxes as named objects on their image.
-            target["objects"].append(dict(name=categories[category_id], bbox=list(box)))
+            elif annotation.get("ignore", 0):
+                self.skipped_boxes += 1
+            else:
+                target["objects"].append(obj)
 
     def __len__(self):
         """Return len(dataset)"""

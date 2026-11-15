@@ -1,4 +1,5 @@
 import argparse
+import json
 import yaml
 import constants
 import shutil
@@ -113,12 +114,31 @@ def create_yolo_dataset(split_name_subset_dictionary, dataset_output_dir):
             label_path.write_text(label_text, encoding="utf-8")
 
 
+def export_acdc_crowd_annotations(test_dataset, output_dir):
+    """Save test crowd boxes in pixel xyxy coordinates, keyed by exported filename."""
+    annotations = {}
+    for index in test_dataset.indices:
+        record = test_dataset.dataset.records[index]
+        if not record["crowd_objects"]:
+            continue
+        boxes = []
+        for obj in record["crowd_objects"]:
+            left, top, width, height = obj["bbox"]
+            boxes.append({
+                "class_id": constants.CLASS_NAME_TO_ID[obj["name"]],
+                "bbox": [left, top, left + width, top + height],
+            })
+        annotations[get_export_filename(record)] = boxes
+    path = output_dir / constants.ACDC_CROWD_ANNOTATIONS_FILENAME
+    path.write_text(json.dumps(annotations, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
 def prepare_ACDC_dataset():
     output_dir = constants.YOLO_DATASET_PATH_ACDC
 
     ACDC_original_train_dataset = ACDCDetection(root=constants.ACDC_ROOT, image_set="train")    # Load original training images into custom dataset
     ACDC_test_dataset = ACDCDetection(root=constants.ACDC_ROOT, image_set="val")                # Official test set contains no labels. Load val as test images into cusotm dataset
-    print("Skipped crowd/ignore boxes:",
+    print("Excluded crowd/ignore boxes from YOLO labels:",
           ACDC_original_train_dataset.skipped_boxes + ACDC_test_dataset.skipped_boxes)
 
     train_indexes, val_indexes = get_training_validation_indexes(ACDC_original_train_dataset)
@@ -141,6 +161,7 @@ def prepare_ACDC_dataset():
         print(f"{split_name}: {len(subset)} images")
 
     create_yolo_dataset(split_name_subset_dictionary, output_dir)
+    export_acdc_crowd_annotations(test_dataset, output_dir)
 
     yaml_path = output_dir / "ACDC.yaml"
     with yaml_path.open("w", encoding="utf-8") as yaml_file:

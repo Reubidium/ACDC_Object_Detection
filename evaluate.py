@@ -11,7 +11,7 @@ import torch
 import yaml
 from torchmetrics.detection import MeanAveragePrecision
 
-from constants import ACDC_WEATHERS
+from constants import ACDC_CROWD_ANNOTATIONS_FILENAME, ACDC_WEATHERS
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -45,7 +45,7 @@ def resolve_configuration_path(path):
 
 
 def load_test_data(dataset_yaml):
-    """Load the test images and convert exported YOLO labels to pixel corners."""
+    """Load individual boxes and crowd regions for the exported test images."""
     dataset = yaml.safe_load(dataset_yaml.read_text(encoding="utf-8"))
     dataset_root = dataset_yaml.parent / dataset.get("path", ".")
     image_directory = dataset_root / dataset["test"]
@@ -57,6 +57,16 @@ def load_test_data(dataset_yaml):
     image_paths = sorted(image_directory.glob("*.png"))
     if not image_paths:
         raise ValueError(f"No test PNGs found in {image_directory}. Run preprocess.py first.")
+
+    crowd_path = dataset_yaml.parent / ACDC_CROWD_ANNOTATIONS_FILENAME
+    if not crowd_path.is_file():
+        raise FileNotFoundError(
+            f"Crowd annotations not found at {crowd_path}. "
+            "Rerun python preprocess.py --dataset acdc to generate them."
+        )
+    crowd_annotations = json.loads(crowd_path.read_text(encoding="utf-8"))
+    if crowd_annotations.keys() - {path.name for path in image_paths}:
+        raise ValueError(f"{crowd_path} contains filenames outside the exported ACDC test split.")
 
     targets = {}
     weather_groups = {weather: [] for weather in ACDC_WEATHERS}
@@ -87,9 +97,16 @@ def load_test_data(dataset_yaml):
                 (center_y + box_height / 2) * height,
             ])
 
+        iscrowd = [0] * len(boxes)
+        for obj in crowd_annotations.get(image_path.name, []):
+            boxes.append(obj["bbox"])
+            labels.append(obj["class_id"])
+            iscrowd.append(1)
+
         targets[image_path.name] = {
             "boxes": torch.tensor(boxes, dtype=torch.float32).reshape(-1, 4),
             "labels": torch.tensor(labels, dtype=torch.int64),
+            "iscrowd": torch.tensor(iscrowd, dtype=torch.int64),
         }
 
     return image_paths, targets, weather_groups, class_names
@@ -213,9 +230,13 @@ def compute_average_precision(predictions, targets, weather_groups, class_names)
     rows = []
     rows.append(("overall", "all", len(targets), scores["map"].item()))
 
+    individual_labels = [
+        target["labels"][target["iscrowd"] == 0] if "iscrowd" in target else target["labels"]
+        for target in targets.values()
+    ]
     for class_id, class_name in enumerate(class_names):
         ap = class_ap.get(class_id, -1.0)
-        image_count = sum(bool((target["labels"] == class_id).any()) for target in targets.values())
+        image_count = sum(bool((labels == class_id).any()) for labels in individual_labels)
         rows.append(("class", class_name, image_count, ap))
 
     for weather, image_names in weather_groups.items():
