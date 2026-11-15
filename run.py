@@ -177,9 +177,10 @@ def main(argv=None):
         settings["batch_size"] = settings["ACDC_batch_size"]
         settings["epochs"] = settings["ACDC_epochs"]
         settings["patience"] = settings["ACDC_patience"]
+        settings["learning_rate"] = settings.get("ACDC_learning_rate", 0.0001)
         settings["cache"] = settings.get("ACDC_cache", False)
         run_directory, created_at = create_run_directory(experiment_name)
-        configuration = {
+        acdc_configuration = {
             "experiment": experiment_name,
             "created_at": created_at,
             "dataset": "ACDC",
@@ -193,8 +194,9 @@ def main(argv=None):
             bdd_settings["batch_size"] = bdd_settings["BDD100K_batch_size"]
             bdd_settings["epochs"] = bdd_settings["BDD100K_epochs"]
             bdd_settings["patience"] = bdd_settings["BDD100K_patience"]
+            bdd_settings["learning_rate"] = bdd_settings.get("BDD100K_learning_rate", 0.0001)
             bdd_settings["cache"] = False
-            bdd_configuration = configuration.copy()
+            bdd_configuration = acdc_configuration.copy()
             bdd_configuration.update({
                 "dataset": "BDD100K",
                 "dataset_yaml": str(bdd_dataset_yaml),
@@ -205,7 +207,7 @@ def main(argv=None):
             bdd_checkpoint = train(bdd_run_directory, bdd_configuration)
             settings["checkpoint"] = str(bdd_checkpoint)
 
-        train(run_directory, configuration)
+        train(run_directory, acdc_configuration)
 
 
 if __name__ == "__main__":
