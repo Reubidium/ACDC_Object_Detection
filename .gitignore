@@ -4,7 +4,10 @@
 
 # Generated YOLO exports and timestamped training outputs
 /data/ACDC_YOLO*/
+/data/ACDC_BDD_YOLO/
+/data/ACDC_BDD_FULL_YOLO/
 /runs/
+/downloads/
 
 # Downloaded archives and model checkpoints
 *.zip
@@ -14,3 +17,10 @@
 __pycache__/
 .DS_Store
 
+
+# Local virtual environment
+.venv/
+
+# Downloaded BDD100K data and the unrelated cardiac-MRI download
+/data/BDD100K/
+/data/ACDC_preprocessed/

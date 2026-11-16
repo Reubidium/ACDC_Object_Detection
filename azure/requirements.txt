@@ -1,0 +1,12 @@
+# Extra packages on top of the curated AzureML PyTorch GPU image.
+# Torch / CUDA already come from AzureML-acpt-pytorch-2.8-cuda12.6.
+
+ultralytics==8.4.173
+transformers==5.22.2
+torchmetrics==1.9.0
+pycocotools==2.0.11
+scipy==1.18.1
+opencv-python==5.0.0.93
+Pillow==12.3.0
+PyYAML==6.0.3
+matplotlib==3.11.2

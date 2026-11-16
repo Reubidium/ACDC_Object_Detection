@@ -12,6 +12,7 @@ ultralytics==8.4.173
 transformers==5.22.2
 torchmetrics==1.9.0
 pycocotools==2.0.11
+scipy==1.18.1
 
 # Data loading, image processing, and plots
 numpy==2.5.3
@@ -19,6 +20,9 @@ opencv-python==5.0.0.93
 Pillow==12.3.0
 PyYAML==6.0.3
 matplotlib==3.11.2
+
+# Tests
+pytest>=8
 
 # Python kernel for the pilot notebooks
 ipykernel==7.3.0

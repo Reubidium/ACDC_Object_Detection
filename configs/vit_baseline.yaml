@@ -1,0 +1,45 @@
+# Transformer baseline: RT-DETRv2 (ResNet-18 backbone).
+# Usage: python -m src.train --config configs/vit_baseline.yaml rtdetr
+#
+# The shared data/optimization settings must match configs/primary.yaml so the
+# baseline sees the same train/val split and training budget
+# (checked in tests/test_parameters.py).
+
+shared:
+  seed: 8
+  train_split: 0.8
+  image_size: 1920
+  batch_size: 1
+  epochs: 100
+  patience: 20
+  augmentation: false
+  effective_batch_size: 16
+  optimizer: AdamW
+  learning_rate: 0.0001
+  weight_decay: 0.0005
+  device: auto
+  dataloader_workers: 4
+  deterministic: true
+  amp: true
+  cache: false
+  plots: true
+
+experiments:
+  rtdetr:
+    model: rtdetr
+    checkpoint: PekingU/rtdetr_v2_r18vd
+    warmup_steps: 270
+    max_grad_norm: 0.1
+    deterministic: false
+    batch_size: 2
+    fog_oversample: 10
+    augmentation: true
+    augmentation_settings:
+      fliplr: 0.5
+      scale: 0.5
+      color_jitter: 0.5
+      color_jitter_conditions: [night, rain]
+      brightness: 0.2
+      contrast: 0.2
+      saturation: 0.3
+      hue: 0.02

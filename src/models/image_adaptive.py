@@ -1,6 +1,4 @@
-"""
-Predicts image adjustment settings from a 64×64 preview and applies them at full size.
-"""
+"""Image-adaptive front end: predicts filter settings from a 64×64 preview and applies them at full size."""
 
 import torch
 from torch import nn

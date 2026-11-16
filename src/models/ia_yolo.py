@@ -1,6 +1,4 @@
-"""
-Trains YOLO jointly with an image adjustment module.
-"""
+"""IA-YOLO: YOLO trained jointly with the image-adjustment module."""
 
 from copy import copy
 from pathlib import Path
@@ -9,7 +7,7 @@ import torch
 from ultralytics.nn.tasks import DetectionModel
 from ultralytics.models.yolo.detect import DetectionTrainer, DetectionValidator
 
-from image_adaptive_neural_network import ImageAdaptiveCNN
+from .image_adaptive import ImageAdaptiveCNN
 
 
 def fog_mask_from_paths(paths, device):
