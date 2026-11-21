@@ -3,8 +3,40 @@
 import torch
 from pathlib import Path
 from ultralytics import YOLO
+from ultralytics.models.yolo.detect import DetectionTrainer
 from IA_YOLO import IATrainer
 from image_adjustment_previews import TrainingPreviews
+
+# The current Ultralytics framework does not record the training split mAP.
+# The class below adds uses the training images with validation preprocessing to compute a training mAP after each epoch.
+class TrainingMapMixin:
+    """Score the training split with validation preprocessing after each epoch."""
+
+    def validate(self):
+        metrics, fitness = super().validate()
+        if metrics is None:
+            return metrics, fitness
+
+        if not hasattr(self, "training_map_validator"):
+            validator = self.get_validator()
+            validator.dataloader = self.get_dataloader(
+                self.data["train"], batch_size=self.test_loader.batch_size, mode="val"
+            )
+            validator.args.plots = False
+            self.training_map_validator = validator
+
+        train_scores = self.training_map_validator(self)
+        metrics["train_map50_95"] = train_scores["metrics/mAP50-95(B)"]
+        return metrics, fitness
+
+
+class TrainingMapTrainer(TrainingMapMixin, DetectionTrainer):
+    pass
+
+
+class IATrainingMapTrainer(TrainingMapMixin, IATrainer):
+    pass
+
 
 def select_training_device(device):
     """Use the requested device, or select CUDA, MPS, then CPU."""
@@ -81,8 +113,9 @@ def train_yolo(settings, dataset_yaml, run_directory):
     arguments = create_yolo_training_arguments(settings, dataset_yaml, run_directory, device)
     model = YOLO(settings["checkpoint"], task="detect")
 
+    arguments["trainer"] = TrainingMapTrainer
     if settings["model"] == "ia_yolo":
-        arguments["trainer"] = IATrainer
+        arguments["trainer"] = IATrainingMapTrainer
         preview_every = settings.get("preview_every", 0)
         if preview_every:
             TrainingPreviews(every=preview_every, show=False).attach(model)
