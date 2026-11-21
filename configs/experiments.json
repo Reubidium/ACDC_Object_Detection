@@ -3,7 +3,7 @@
     "ACDC_dataset_only": false,
     "seed": 8,
     "BDD100K_image_size": 1280,
-    "BDD100K_batch_size": 8,
+    "BDD100K_batch_size": 4,
     "BDD100K_epochs": 30,
     "BDD100K_patience": 7,
     "BDD100K_learning_rate": 0.0001,
@@ -40,6 +40,7 @@
       "checkpoint": "PekingU/rtdetr_v2_r18vd",
       "max_grad_norm": 0.1,
       "deterministic": false,
+      "BDD100K_batch_size": 8,
       "ACDC_batch_size": 4
     },
     "yolo_augmented": {
