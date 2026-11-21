@@ -28,25 +28,24 @@
   "experiments": {
     "plain_yolo": {
       "model": "yolo",
-      "checkpoint": "yolo12s.pt",
-      "ACDC_batch_size": 2
+      "checkpoint": "yolo12m.pt"
     },
     "ia_yolo": {
       "model": "ia_yolo",
-      "checkpoint": "yolo12s.pt",
+      "checkpoint": "yolo12m.pt",
       "preview_every": 5
     },
     "rtdetr": {
       "model": "rtdetr",
       "checkpoint": "PekingU/rtdetr_v2_r18vd",
       "max_grad_norm": 0.1,
+      "deterministic": false,
       "ACDC_batch_size": 4
     },
     "yolo_augmented": {
       "model": "yolo",
-      "checkpoint": "yolo12s.pt",
+      "checkpoint": "yolo12m.pt",
       "augmentation": true,
-      "ACDC_batch_size": 2,
       "augmentation_settings": {
         "hsv_h": 0.015,
         "hsv_s": 0.7,
