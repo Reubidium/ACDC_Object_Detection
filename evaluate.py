@@ -278,7 +278,7 @@ def evaluate_run(run_directory, requested_device):
         f"  Experiment:       {configuration['experiment']}\n"
         f"  Best checkpoint:  {checkpoint}\n"
         f"  Test images:      {len(image_paths):,}\n"
-        f"  Image size:       {settings['image_size']} (long side)\n"
+        f"  Image size:       {settings['image_size']}\n"
         f"  Device:           {device}\n"
         "  IoU thresholds:   0.50 to 0.90 in steps of 0.05\n"
         "====================================="
