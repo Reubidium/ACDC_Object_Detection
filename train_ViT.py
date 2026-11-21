@@ -216,14 +216,26 @@ def clip_rtdetr_detections(detection, width, height):
 
 
 @torch.inference_mode()
-def eval_loop(loader, model, processor, metric, device):
-    """Calculate validation AP using the same coordinate space for both sets of boxes."""
+def eval_loop(loader, model, processor, metric, device, *, compute_loss=False):
+    """Score a split in inference mode, optionally averaging loss over its images."""
     from torchvision.ops import box_convert
 
     model.eval()
     metric.reset()
+    loss_sum = 0.0
+    images_seen = 0
     for batch in loader:
-        outputs = model(pixel_values=batch["pixel_values"].to(device, non_blocking=True))
+        pixels = batch["pixel_values"].to(device, non_blocking=True)
+        labels = None
+        if compute_loss:
+            labels = [
+                {name: value.to(device, non_blocking=True) for name, value in target.items()}
+                for target in batch["labels"]
+            ]
+        outputs = model(pixel_values=pixels, labels=labels)
+        if compute_loss:
+            loss_sum += outputs.loss.item() * len(pixels)
+            images_seen += len(pixels)
         # Decode against the padded canvas before clipping to the real image.
         padded_sizes = torch.stack([label["orig_size"] for label in batch["labels"]])
         predictions = processor.post_process_object_detection(
@@ -243,7 +255,8 @@ def eval_loop(loader, model, processor, metric, device):
         metric.update(predictions, targets)
 
     scores = metric.compute()
-    return float(scores["map"]), float(scores["map_50"])
+    metric.reset()
+    return float(scores["map"]), float(scores["map_50"]), loss_sum / images_seen if compute_loss else None
 
 
 def save_training_plot(history, path):
@@ -302,6 +315,8 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
     }
     generator = torch.Generator().manual_seed(settings["seed"])
     train_loader = DataLoader(train_dataset, shuffle=True, generator=generator, **loader_options)
+    train_eval_loader = DataLoader(train_dataset, shuffle=False,
+                                  generator=torch.Generator().manual_seed(settings["seed"]), **loader_options)
     val_loader = DataLoader(val_dataset, shuffle=False, **loader_options)
     metric = MeanAveragePrecision(box_format="xyxy")
 
@@ -328,7 +343,7 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
           f"({updates_per_epoch:,} updates per epoch).")
     best_checkpoint = run_directory / "best_model"
     best_map, stale_epochs, history = -1.0, 0, []
-    columns = ("epoch", "train_loss", "val_map50_95", "val_map50", "learning_rate", "epoch_seconds")
+    columns = ("epoch", "train_loss", "train_map50_95", "val_loss", "val_map50_95", "val_map50", "learning_rate", "epoch_seconds")
     with (run_directory / "training.csv").open("w", newline="", encoding="utf-8") as log:
         writer = csv.DictWriter(log, fieldnames=columns)
         writer.writeheader()
@@ -337,7 +352,8 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
             learning_rate = optimizer.param_groups[0]["lr"]
             print(f"\nRT-DETR | Epoch {epoch}/{settings['epochs']}")
             loss = train_loop(train_loader, model, optimizer, scheduler, scaler, device, settings)
-            val_map, val_map50 = eval_loop(val_loader, model, processor, metric, device)
+            val_map, val_map50, val_loss = eval_loop(val_loader, model, processor, metric, device, compute_loss=True)
+            train_map, _, _ = eval_loop(train_eval_loader, model, processor, metric, device)
             if not math.isfinite(val_map) or val_map < 0:
                 raise RuntimeError("Validation mAP is undefined. Check the exported validation labels.")
 
@@ -351,6 +367,8 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
             row = {
                 "epoch": epoch,
                 "train_loss": loss,
+                "train_map50_95": train_map,
+                "val_loss": val_loss,
                 "val_map50_95": val_map,
                 "val_map50": val_map50,
                 "learning_rate": learning_rate,
