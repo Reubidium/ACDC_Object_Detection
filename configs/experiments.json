@@ -39,7 +39,6 @@
     "rtdetr": {
       "model": "rtdetr",
       "checkpoint": "PekingU/rtdetr_v2_r18vd",
-      "warmup_steps": 270,
       "max_grad_norm": 0.1,
       "deterministic": false
     },

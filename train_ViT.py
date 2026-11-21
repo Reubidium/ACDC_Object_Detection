@@ -311,15 +311,21 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
     )
     accumulation = settings["effective_batch_size"] // settings["batch_size"]
     updates_per_epoch = math.ceil(len(train_loader) / accumulation)
+    warmup_epochs = settings.get("warmup_epochs", 3.0)
+    if not math.isfinite(warmup_epochs) or warmup_epochs < 0:
+        raise ValueError("warmup_epochs must be finite and nonnegative.")
+    warmup_steps = round(warmup_epochs * updates_per_epoch)
     scheduler = get_linear_schedule_with_warmup(
         optimizer,
-        num_warmup_steps=settings["warmup_steps"],
+        num_warmup_steps=warmup_steps,
         num_training_steps=updates_per_epoch * settings["epochs"],
     )
     scaler = torch.amp.GradScaler("cuda", enabled=use_cuda and settings["amp"])
 
     print(f"Training device: {device}")
     print(f"Training images: {len(train_dataset):,} | Validation images: {len(val_dataset):,}")
+    print(f"Learning-rate warmup: {warmup_epochs:g} epochs, {warmup_steps:,} optimizer updates "
+          f"({updates_per_epoch:,} updates per epoch).")
     best_checkpoint = run_directory / "best_model"
     best_map, stale_epochs, history = -1.0, 0, []
     columns = ("epoch", "train_loss", "val_map50_95", "val_map50", "learning_rate", "epoch_seconds")
