@@ -40,7 +40,7 @@
       "model": "rtdetr",
       "checkpoint": "PekingU/rtdetr_v2_r18vd",
       "max_grad_norm": 0.1,
-      "deterministic": false
+      "ACDC_batch_size": 4
     },
     "yolo_augmented": {
       "model": "yolo",
