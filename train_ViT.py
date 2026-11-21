@@ -325,7 +325,7 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
         val_dataset.cache_images()
 
     # Share the image cache while measuring training mAP on unaugmented inputs.
-    train_eval_dataset = copy(train_dataset)
+    train_eval_dataset = copy(train_dataset) if settings.get("compute_training_map", False) else None
     if settings["augmentation"]:
         recipe = settings["augmentation_settings"]
         unsupported = recipe.keys() - {"hsv_h", "hsv_s", "hsv_v", "fliplr"}
@@ -342,8 +342,10 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
     }
     generator = torch.Generator().manual_seed(settings["seed"])
     train_loader = DataLoader(train_dataset, shuffle=True, generator=generator, **loader_options)
-    train_eval_loader = DataLoader(train_eval_dataset, shuffle=False,
-                                  generator=torch.Generator().manual_seed(settings["seed"]), **loader_options)
+    train_eval_loader = None
+    if train_eval_dataset is not None:
+        train_eval_loader = DataLoader(train_eval_dataset, shuffle=False,
+                                      generator=torch.Generator().manual_seed(settings["seed"]), **loader_options)
     val_loader = DataLoader(val_dataset, shuffle=False, **loader_options)
     metric = MeanAveragePrecision(box_format="xyxy")
 
@@ -380,7 +382,9 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
             print(f"\nRT-DETR | Epoch {epoch}/{settings['epochs']}")
             loss = train_loop(train_loader, model, optimizer, scheduler, scaler, device, settings)
             val_map, val_map50, val_loss = eval_loop(val_loader, model, processor, metric, device, compute_loss=True)
-            train_map, _, _ = eval_loop(train_eval_loader, model, processor, metric, device)
+            train_map = None
+            if train_eval_loader is not None:
+                train_map, _, _ = eval_loop(train_eval_loader, model, processor, metric, device)
             if not math.isfinite(val_map) or val_map < 0:
                 raise RuntimeError("Validation mAP is undefined. Check the exported validation labels.")
 

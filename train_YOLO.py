@@ -113,9 +113,10 @@ def train_yolo(settings, dataset_yaml, run_directory):
     arguments = create_yolo_training_arguments(settings, dataset_yaml, run_directory, device)
     model = YOLO(settings["checkpoint"], task="detect")
 
-    arguments["trainer"] = TrainingMapTrainer
+    compute_training_map = settings.get("compute_training_map", False)
+    arguments["trainer"] = TrainingMapTrainer if compute_training_map else DetectionTrainer
     if settings["model"] == "ia_yolo":
-        arguments["trainer"] = IATrainingMapTrainer
+        arguments["trainer"] = IATrainingMapTrainer if compute_training_map else IATrainer
         preview_every = settings.get("preview_every", 0)
         if preview_every:
             TrainingPreviews(every=preview_every, show=False).attach(model)
