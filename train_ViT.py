@@ -1,9 +1,13 @@
 """Training and validation loops for the RT-DETRv2 detector."""
 
-from copy import deepcopy
+from copy import copy, deepcopy
 import csv
 from importlib.util import find_spec
 import math
+import random
+
+import numpy as np
+from ultralytics.data.augment import RandomHSV
 from pathlib import Path
 from time import perf_counter
 from transformers import RTDetrV2ForObjectDetection
@@ -41,6 +45,8 @@ class RTDetrDataset:
         self.label_directory = image_directory.parent.parent / "labels" / image_directory.name
         self.processor = processor
         self.image_size = image_size
+        self.hsv = None
+        self.flip_probability = 0.0
         self._cached_images = None
 
     def __len__(self):
@@ -74,6 +80,17 @@ class RTDetrDataset:
         else:
             image, width, height = self._cached_images[index]
 
+        flip = False
+        if self.hsv is not None:
+            # Keep the right/bottom padding fixed and never modify cached pixels.
+            content = image.crop((0, 0, width, height))
+            bgr = np.asarray(content)[:, :, ::-1].copy()
+            self.hsv.apply_image({"img": bgr})
+            content = Image.fromarray(bgr[:, :, ::-1])
+            flip = random.random() < self.flip_probability
+            image = image.copy()
+            image.paste(ImageOps.mirror(content) if flip else content, (0, 0))
+
         annotations = []
         label_path = self.label_directory / f"{image_path.stem}.txt"
         for line in label_path.read_text(encoding="utf-8").splitlines():
@@ -83,6 +100,8 @@ class RTDetrDataset:
             center_x, center_y, box_width, box_height = map(
                 float, (center_x, center_y, box_width, box_height)
             )
+            if flip:
+                center_x = 1.0 - center_x
             # YOLO's normalized centers become COCO pixel corners and sizes.
             annotations.append({
                 "category_id": int(class_id),
@@ -281,8 +300,6 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
     if missing:
         raise ModuleNotFoundError(f"RT-DETR training requires: {', '.join(missing)}")
 
-    if settings["augmentation"]:
-        raise ValueError("This RT-DETR experiment requires augmentation=false.")
     if settings["optimizer"].lower() != "adamw":
         raise ValueError("The RT-DETR trainer supports AdamW.")
 
@@ -307,6 +324,16 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
         train_dataset.cache_images()
         val_dataset.cache_images()
 
+    # Share the image cache while measuring training mAP on unaugmented inputs.
+    train_eval_dataset = copy(train_dataset)
+    if settings["augmentation"]:
+        recipe = settings["augmentation_settings"]
+        unsupported = recipe.keys() - {"hsv_h", "hsv_s", "hsv_v", "fliplr"}
+        if unsupported:
+            raise ValueError(f"Unsupported RT-DETR augmentations: {sorted(unsupported)}")
+        train_dataset.hsv = RandomHSV(recipe.get("hsv_h", 0), recipe.get("hsv_s", 0), recipe.get("hsv_v", 0))
+        train_dataset.flip_probability = recipe.get("fliplr", 0)
+
     loader_options = {
         "batch_size": settings["batch_size"],
         "num_workers": workers,
@@ -315,7 +342,7 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
     }
     generator = torch.Generator().manual_seed(settings["seed"])
     train_loader = DataLoader(train_dataset, shuffle=True, generator=generator, **loader_options)
-    train_eval_loader = DataLoader(train_dataset, shuffle=False,
+    train_eval_loader = DataLoader(train_eval_dataset, shuffle=False,
                                   generator=torch.Generator().manual_seed(settings["seed"]), **loader_options)
     val_loader = DataLoader(val_dataset, shuffle=False, **loader_options)
     metric = MeanAveragePrecision(box_format="xyxy")
