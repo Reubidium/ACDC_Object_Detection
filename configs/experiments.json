@@ -23,19 +23,25 @@
     "deterministic": true,
     "amp": true,
     "ACDC_cache": "ram",
-    "plots": true
+    "plots": true,
+    "augmentation_settings": {
+      "hsv_h": 0.015,
+      "hsv_s": 0.7,
+      "hsv_v": 0.4,
+      "fliplr": 0.5
+    }
   },
   "experiments": {
-    "plain_yolo": {
+    "plain_yolo_baseline": {
       "model": "yolo",
       "checkpoint": "yolo12m.pt"
     },
-    "ia_yolo": {
+    "ia_yolo_baseline": {
       "model": "ia_yolo",
       "checkpoint": "yolo12m.pt",
       "preview_every": 5
     },
-    "rtdetr": {
+    "rtdetr_baseline": {
       "model": "rtdetr",
       "checkpoint": "PekingU/rtdetr_v2_r18vd",
       "max_grad_norm": 0.1,
@@ -43,16 +49,25 @@
       "BDD100K_batch_size": 8,
       "ACDC_batch_size": 4
     },
-    "yolo_augmented": {
+    "plain_yolo_augmented": {
       "model": "yolo",
       "checkpoint": "yolo12m.pt",
-      "augmentation": true,
-      "augmentation_settings": {
-        "hsv_h": 0.015,
-        "hsv_s": 0.7,
-        "hsv_v": 0.4,
-        "fliplr": 0.5
-      }
+      "augmentation": true
+    },
+    "ia_yolo_augmented": {
+      "model": "ia_yolo",
+      "checkpoint": "yolo12m.pt",
+      "preview_every": 5,
+      "augmentation": true
+    },
+    "rtdetr_augmented": {
+      "model": "rtdetr",
+      "checkpoint": "PekingU/rtdetr_v2_r18vd",
+      "max_grad_norm": 0.1,
+      "deterministic": false,
+      "BDD100K_batch_size": 8,
+      "ACDC_batch_size": 4,
+      "augmentation": true
     }
   }
 }
