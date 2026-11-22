@@ -200,6 +200,13 @@ def plot_class_ap(plt, runs, colors, output_directory):
 
 def plot_history(plt, runs, colors, stage, metric, title, output_directory):
     """Plot the available series and identify unlogged metrics in the legend."""
+    if metric == "training_map50_95" and not any(
+        math.isfinite(value)
+        for run in runs if stage in run.logs
+        for value in run.logs[stage].metrics[metric]
+    ):
+        return
+
     is_loss = metric.endswith("_loss")
     groups = {"All runs": runs}
     if is_loss:
