@@ -242,6 +242,7 @@ def plot_history(plt, runs, colors, stage, metric, title, output_directory):
         else:
             ax.set_ylabel("Loss" if is_loss else "mAP50–95 (%)")
         ax.set_xlabel("Epoch")
+        ax.xaxis.get_major_locator().set_params(integer=True, min_n_ticks=1)
         ax.grid(alpha=0.25)
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=min(3, len(group_runs)))
     fig.savefig(output_directory / f"{stage.lower()}_{metric}.png", dpi=160)
