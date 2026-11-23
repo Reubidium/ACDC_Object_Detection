@@ -23,6 +23,22 @@ Plain YOLO12m scored highest overall among the ACDC-only runs (34.91%). With BDD
 
 Comparing each configuration across pipelines, overall mAP changed by −0.06 percentage points for plain YOLO12m, +5.20 for augmented YOLO12m, and +3.14 for IA-YOLO12m. The plain model’s nearly unchanged overall score masks a 6.11-point gain at night and a 3.15-point drop in rain. These differences describe one run per configuration.
 
+### Detection accuracy by class
+
+Both figures show AP50–90 for each object class on the same 406 held-out ACDC images. They use the same vertical scale and detector colors.
+
+**ACDC-only training**
+
+![Per-class AP50–90 for plain, augmented, and image-adaptive YOLO12m trained on ACDC](docs/figures/acdc_only_per_class_ap.png)
+
+**BDD100K training followed by ACDC fine-tuning**
+
+![Per-class AP50–90 for the same three detectors trained on BDD100K and fine-tuned on ACDC](docs/figures/bdd100k_acdc_per_class_ap.png)
+
+Cars had the highest AP in all six runs, at approximately 70–77%. With the full pipeline, IA-YOLO12m led on trucks at about 54% AP, ahead of augmented YOLO12m (46%) and plain YOLO12m (43%).
+
+Bicycle detection illustrates how the effect of augmentation varied with the training data. With ACDC-only training, plain YOLO12m reached about 27% bicycle AP and augmented YOLO12m reached about 16%. With the full pipeline, all three detectors scored around 21–22% on bicycles.
+
 ## Datasets
 
 ### BDD100K
