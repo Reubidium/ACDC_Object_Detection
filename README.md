@@ -6,6 +6,23 @@ This project studies how accurately three object detectors locate and classify r
 
 The experiments compare architectures under the same training strategy and measure the effect of augmentation within each architecture. Reporting detection accuracy separately for each weather condition shows whether an overall improvement carries over to difficult conditions such as nighttime.
 
+## Results
+
+The six runs below used the same 406-image ACDC held-out test set. All scores are detection mAP50–90 (%). Bold values mark the highest score in each column across both training pipelines.
+
+| Training data | Detector and strategy | Overall | Fog | Night | Rain | Snow |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| ACDC only | Plain YOLO12m | 34.91 | 54.79 | 21.90 | 32.35 | 42.31 |
+| ACDC only | Augmented YOLO12m | 33.17 | 55.22 | 21.62 | 31.10 | 40.73 |
+| ACDC only | IA-YOLO12m | 34.27 | 53.16 | 27.29 | 28.25 | 40.43 |
+| BDD100K → ACDC | Plain YOLO12m | 34.85 | 54.53 | 28.01 | 29.20 | 43.48 |
+| BDD100K → ACDC | Augmented YOLO12m | **38.37** | 59.81 | 28.10 | **34.62** | **48.85** |
+| BDD100K → ACDC | IA-YOLO12m | 37.41 | **61.84** | **31.78** | 30.39 | 45.39 |
+
+Plain YOLO12m scored highest overall among the ACDC-only runs (34.91%). With BDD100K training before ACDC fine-tuning, augmented YOLO12m led overall (38.37%) and in rain and snow. IA-YOLO12m scored highest in fog (61.84%) and at night (31.78%). Night had the lowest score for every configuration.
+
+Comparing each configuration across pipelines, overall mAP changed by −0.06 percentage points for plain YOLO12m, +5.20 for augmented YOLO12m, and +3.14 for IA-YOLO12m. The plain model’s nearly unchanged overall score masks a 6.11-point gain at night and a 3.15-point drop in rain. These differences describe one run per configuration.
+
 ## Datasets
 
 ### BDD100K
