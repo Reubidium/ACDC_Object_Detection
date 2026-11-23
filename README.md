@@ -87,6 +87,19 @@ The transformer detector starts from `PekingU/rtdetr_v2_r18vd`. A ResNet-18 back
 
 **TODO — OneRestore and OneRestore + Augmentation.** The planned restoration experiments would apply a frozen OneRestore model to both dataset exports before detector training and evaluation. The combined strategy would also apply the training-time augmentation recipe to restored images. These two strategies are pending and are excluded from the six active runs.
 
+### Experiment status
+
+| Training pipeline | Strategy | YOLO12m | IA-YOLO12m | RT-DETRv2 |
+| --- | --- | --- | --- | --- |
+| ACDC only | Baseline | Complete | Complete | Planned |
+| ACDC only | Augmentation | Complete | Planned | Planned |
+| ACDC only | OneRestore | Planned | Planned | Planned |
+| ACDC only | OneRestore + Augmentation | Planned | Planned | Planned |
+| BDD100K → ACDC | Baseline | Complete (rerun in progress) | Complete (rerun in progress) | In progress |
+| BDD100K → ACDC | Augmentation | Complete (rerun in progress) | In progress | In progress |
+| BDD100K → ACDC | OneRestore | Planned | Planned | Planned |
+| BDD100K → ACDC | OneRestore + Augmentation | Planned | Planned | Planned |
+
 ## File Structure
 
 ```text
