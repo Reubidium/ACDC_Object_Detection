@@ -1,0 +1,8 @@
+# Install in the detector environment to prepare pretrained_weights/onerestore.pt.
+scikit-image
+einops
+gensim
+fasttext
+pandas
+thop
+huggingface-hub

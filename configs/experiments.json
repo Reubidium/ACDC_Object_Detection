@@ -1,5 +1,7 @@
 {
   "shared": {
+    "use_onerestore": false,
+    "onerestore_checkpoint": "pretrained_weights/onerestore.pt",
     "ACDC_dataset_only": false,
 
     "BDD100K_image_size": 1280,
@@ -7,6 +9,7 @@
     "BDD100K_epochs": 30,
     "BDD100K_patience": 5,
     "BDD100K_learning_rate": 0.0001,
+    "BDD100K_cache": false,
 
     "ACDC_image_size": 1920,
     "ACDC_batch_size": 1,
@@ -42,21 +45,21 @@
   "experiments": {
     "plain_yolo_baseline": {
       "model": "yolo",
-      "checkpoint": "yolo12m.pt"
+      "checkpoint": "pretrained_weights/yolo12m.pt"
     },
     "ia_yolo_baseline": {
       "model": "ia_yolo",
-      "checkpoint": "yolo12m.pt",
+      "checkpoint": "pretrained_weights/yolo12m.pt",
       "preview_every": 5
     },
     "plain_yolo_augmented": {
       "model": "yolo",
-      "checkpoint": "yolo12m.pt",
+      "checkpoint": "pretrained_weights/yolo12m.pt",
       "augmentation": true
     },
     "ia_yolo_augmented": {
       "model": "ia_yolo",
-      "checkpoint": "yolo12m.pt",
+      "checkpoint": "pretrained_weights/yolo12m.pt",
       "preview_every": 5,
       "augmentation": true
     },

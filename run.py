@@ -15,16 +15,16 @@ CONFIG_PATH = PROJECT_ROOT / "configs" / "experiments.json"
 RUNS_ROOT = PROJECT_ROOT / "runs"
 
 
-def read_training_settings():
+def read_training_settings(config_path=CONFIG_PATH):
     """Load shared settings and the overrides for each named experiment."""
-    config = load_config(CONFIG_PATH)
+    config = load_config(config_path)
     shared = config.get("shared")
     experiments = config.get("experiments")
 
     if not isinstance(shared, dict):
-        raise ValueError(f"{CONFIG_PATH} must contain a shared settings object.")
+        raise ValueError(f"{config_path} must contain a shared settings object.")
     if not isinstance(experiments, dict) or not experiments:
-        raise ValueError(f"{CONFIG_PATH} must define at least one experiment.")
+        raise ValueError(f"{config_path} must define at least one experiment.")
 
     for name, overrides in experiments.items():
         if not name or name in {".", ".."} or Path(name).name != name:
@@ -150,13 +150,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("experiments", nargs="*", help="Names from configs/experiments.json.")
     parser.add_argument("--all", action="store_true", help="Train every configured experiment.")
+    parser.add_argument("--config", type=Path, default=CONFIG_PATH, help="Experiment configuration file")
     args = parser.parse_args(argv)
 
     if args.all and args.experiments:
         parser.error("Use --all or specify experiment names.")
 
     try:
-        shared, experiments = read_training_settings()
+        shared, experiments = read_training_settings(args.config)
     except ValueError as error:
         parser.error(str(error))
 
@@ -179,6 +180,8 @@ def main(argv=None):
         settings.update(experiments[experiment_name])
         if not isinstance(settings.setdefault("ACDC_dataset_only", False), bool):
             parser.error(f"ACDC_dataset_only must be true or false for {experiment_name}.")
+        if not isinstance(settings.get("use_onerestore", False), bool):
+            parser.error(f"use_onerestore must be true or false for {experiment_name}.")
         selected_settings.append((experiment_name, settings))
 
     required_datasets = [acdc_dataset_yaml]
@@ -211,7 +214,7 @@ def main(argv=None):
             bdd_settings["epochs"] = bdd_settings["BDD100K_epochs"]
             bdd_settings["patience"] = bdd_settings["BDD100K_patience"]
             bdd_settings["learning_rate"] = bdd_settings.get("BDD100K_learning_rate", 0.0001)
-            bdd_settings["cache"] = False
+            bdd_settings["cache"] = settings.get("BDD100K_cache", False)
             bdd_configuration = acdc_configuration.copy()
             bdd_configuration.update({
                 "dataset": "BDD100K",

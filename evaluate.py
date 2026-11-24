@@ -141,17 +141,22 @@ def predict_yolo(checkpoint, dataset_yaml, settings, device, class_names):
         def print_results(self):
             pass
 
+    validator = TestValidator
+    if settings.get("use_onerestore"):
+        from onerestore import load_restorer, restoring_dataset_builder
+
+        validator = restoring_dataset_builder(TestValidator, load_restorer(settings, device))
     model = YOLO(str(checkpoint), task="detect")
     if model.names != dict(enumerate(class_names)):
         raise ValueError("The saved YOLO class order does not match the dataset YAML.")
 
     with TemporaryDirectory() as output_directory:
         model.val(
-            validator=TestValidator,
+            validator=validator,
             data=str(dataset_yaml),
             split="test",
             imgsz=settings["image_size"],
-            batch=settings["batch_size"],
+            batch=1 if settings.get("use_onerestore") else settings["batch_size"],
             device=device,
             workers=0,
             cache=False,
@@ -169,7 +174,7 @@ def predict_yolo(checkpoint, dataset_yaml, settings, device, class_names):
     return predictions
 
 
-def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
+def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names, restore=None):
     """Predict on the held-out images and return boxes in original image pixels."""
     from transformers import RTDetrImageProcessor, RTDetrV2ForObjectDetection
 
@@ -181,7 +186,7 @@ def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
     if model_class_names != dict(enumerate(class_names)):
         raise ValueError("The saved RT-DETR class order does not match the dataset YAML.")
     model = model.to(device).eval()
-    dataset = RTDetrDataset(image_paths[0].parent, processor, image_size)
+    dataset = RTDetrDataset(image_paths[0].parent, processor, image_size, restore)
 
     predictions = {}
     for image_path in image_paths:
@@ -287,7 +292,9 @@ def evaluate_run(run_directory, requested_device):
     if model_type in {"yolo", "ia_yolo"}:
         predictions = predict_yolo(checkpoint, dataset_yaml, settings, device, class_names)
     elif model_type == "rtdetr":
-        predictions = predict_rtdetr(checkpoint, image_paths, settings["image_size"], device, class_names)
+        from onerestore import load_restorer
+        predictions = predict_rtdetr(checkpoint, image_paths, settings["image_size"], device, class_names,
+                                    load_restorer(settings, device))
     else:
         raise ValueError(f"Unsupported model type: {model_type}")
 

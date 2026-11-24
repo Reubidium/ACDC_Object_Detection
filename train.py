@@ -14,6 +14,10 @@ def run_training(settings, dataset_yaml, run_directory):
     if batch_size < 1 or effective_batch_size < batch_size or effective_batch_size % batch_size:
         raise ValueError("effective_batch_size must be a positive multiple of batch_size.")
 
+    if settings.get("use_onerestore"):
+        from restored_training_data import prepare_training_data
+        dataset_yaml = prepare_training_data(dataset_yaml, settings)
+
     if model_type in {"yolo", "ia_yolo"}:
         return train_yolo(settings, dataset_yaml, run_directory)
     if model_type == "rtdetr":

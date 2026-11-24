@@ -63,7 +63,7 @@ Splitting by recording keeps neighboring frames from the same drive together dur
 
 ### YOLOv12
 
-The baseline uses the medium YOLOv12 checkpoint, `yolo12m.pt`. It predicts candidate boxes and class scores across the image, then uses non-maximum suppression to remove overlapping detections.
+The baseline uses the medium YOLOv12 checkpoint, `pretrained_weights/yolo12m.pt`. It predicts candidate boxes and class scores across the image, then uses non-maximum suppression to remove overlapping detections.
 
 ### Image-Adaptive YOLOv12
 
@@ -85,7 +85,47 @@ The transformer detector starts from `PekingU/rtdetr_v2_r18vd`. A ResNet-18 back
 
 **Augmentation.** During training, all three detectors use HSV color jitter with hue, saturation, and value gains of 0.015, 0.7, and 0.4, respectively. Each image has a 50% probability of a horizontal flip, with its boxes mirrored accordingly. Validation and held-out testing use the original images.
 
-**TODO — OneRestore and OneRestore + Augmentation.** The planned restoration experiments would apply a frozen OneRestore model to both dataset exports before detector training and evaluation. The combined strategy would also apply the training-time augmentation recipe to restored images. These two strategies are pending and are excluded from the six active runs.
+**OneRestore and OneRestore + Augmentation.** Training prepares a reusable lossless PNG copy of the training and validation splits before the first restored run. Later epochs and experiments reuse those frames for detector training, random augmentation and validation. Allow disk space for both splits. The held-out evaluator runs the frozen restorer on each original test frame in memory.
+
+From the repository root, clone the authors’ code into a local subfolder:
+
+```sh
+git clone https://github.com/gy65896/OneRestore.git OneRestore/
+```
+
+1. Download `embedder_model.tar` and `onerestore_cdd-11.tar` from the [official pretrained weights](https://huggingface.co/gy65896/OneRestore/tree/main).
+2. In Finder or File Explorer, open the cloned `OneRestore` folder. Create a `ckpts` folder there if needed and move both downloaded files into it. Keep the files in their original `.tar` format.
+3. From the repository root, choose one environment for the preparation step:
+
+   **Use the existing detector environment.** Activate it as usual, then install the optional dependencies:
+
+   ```sh
+   python -m pip install -r requirements_onerestore_prep.txt
+   ```
+
+   **Create a preparation-only environment.** With Python 3.12, create a virtual environment beside the detector repository:
+
+   ```sh
+   python -m venv ../onerestore-prep
+   ```
+
+   On macOS or Linux, activate it with `source ../onerestore-prep/bin/activate`. In Windows PowerShell, use `..\onerestore-prep\Scripts\Activate.ps1`. Then install PyTorch, torchvision, and the preparation dependencies:
+
+   ```sh
+   python -m pip install --upgrade pip
+   python -m pip install torch torchvision
+   python -m pip install -r requirements_onerestore_prep.txt
+   ```
+
+4. In the same environment and directory, run:
+
+   ```sh
+   python prepare_onerestore.py OneRestore
+   ```
+
+This packages the model once as `pretrained_weights/onerestore.pt`. Set `use_onerestore` in the selected experiment JSON file’s `shared` section for the default, or override it inside an individual experiment. The default is false.
+
+Use `plain_yolo_restored_augmented` for the combined strategy. Restored runs use the configured loader workers and dataset cache settings.
 
 ### Experiment status
 
@@ -125,7 +165,8 @@ train_ViT.py                         RT-DETRv2 training and validation
 evaluate.py                          Held-out ACDC evaluation for one checkpoint
 compare.py                           Cross-run tables and figures
 IA_YOLO12_Pilot.ipynb                Initial IA-YOLO pilot notebook
-requirements.txt                     Python dependencies
+requirements.txt                     Detector dependencies
+requirements_onerestore_prep.txt          Additional dependencies for packaging OneRestore
 runs/                                Generated checkpoints, logs, and evaluations
 comparisons/                         Generated comparison tables and figures
 ```
