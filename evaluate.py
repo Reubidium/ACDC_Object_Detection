@@ -11,7 +11,7 @@ import torch
 import yaml
 from torchmetrics.detection import MeanAveragePrecision
 
-from constants import ACDC_WEATHERS
+from constants import ACDC_CROWD_ANNOTATIONS_FILENAME, ACDC_WEATHERS
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -27,19 +27,25 @@ def load_run_configuration(run_directory):
     checkpoint_path = configuration.get("best_checkpoint")
     if not checkpoint_path:
         raise ValueError(f"No best checkpoint recorded in {configuration_path}. Finish training first.")
-    checkpoint = Path(checkpoint_path)
+    checkpoint = resolve_configuration_path(checkpoint_path)
     if not checkpoint.exists():
         raise FileNotFoundError(f"Best checkpoint not found at {checkpoint}")
 
-    dataset_yaml = Path(configuration["dataset_yaml"])
+    dataset_yaml = resolve_configuration_path(configuration["dataset_yaml"])
     if not dataset_yaml.is_file():
         raise FileNotFoundError(f"Dataset YAML not found at {dataset_yaml}. Run preprocess.py first.")
 
     return configuration, checkpoint, dataset_yaml
 
 
+def resolve_configuration_path(path):
+    """Resolve a saved path from the project root, preserving legacy absolute paths."""
+    path = Path(path)
+    return path if path.is_absolute() else (PROJECT_ROOT / path).resolve()
+
+
 def load_test_data(dataset_yaml):
-    """Load the test images and convert exported YOLO labels to pixel corners."""
+    """Load individual boxes and crowd regions for the exported test images."""
     dataset = yaml.safe_load(dataset_yaml.read_text(encoding="utf-8"))
     dataset_root = dataset_yaml.parent / dataset.get("path", ".")
     image_directory = dataset_root / dataset["test"]
@@ -51,6 +57,16 @@ def load_test_data(dataset_yaml):
     image_paths = sorted(image_directory.glob("*.png"))
     if not image_paths:
         raise ValueError(f"No test PNGs found in {image_directory}. Run preprocess.py first.")
+
+    crowd_path = dataset_yaml.parent / ACDC_CROWD_ANNOTATIONS_FILENAME
+    if not crowd_path.is_file():
+        raise FileNotFoundError(
+            f"Crowd annotations not found at {crowd_path}. "
+            "Rerun python preprocess.py --dataset acdc to generate them."
+        )
+    crowd_annotations = json.loads(crowd_path.read_text(encoding="utf-8"))
+    if crowd_annotations.keys() - {path.name for path in image_paths}:
+        raise ValueError(f"{crowd_path} contains filenames outside the exported ACDC test split.")
 
     targets = {}
     weather_groups = {weather: [] for weather in ACDC_WEATHERS}
@@ -81,9 +97,16 @@ def load_test_data(dataset_yaml):
                 (center_y + box_height / 2) * height,
             ])
 
+        iscrowd = [0] * len(boxes)
+        for obj in crowd_annotations.get(image_path.name, []):
+            boxes.append(obj["bbox"])
+            labels.append(obj["class_id"])
+            iscrowd.append(1)
+
         targets[image_path.name] = {
             "boxes": torch.tensor(boxes, dtype=torch.float32).reshape(-1, 4),
             "labels": torch.tensor(labels, dtype=torch.int64),
+            "iscrowd": torch.tensor(iscrowd, dtype=torch.int64),
         }
 
     return image_paths, targets, weather_groups, class_names
@@ -94,12 +117,9 @@ def predict_yolo(checkpoint, dataset_yaml, settings, device, class_names):
     from ultralytics import YOLO
     from ultralytics.models.yolo.detect import DetectionValidator
 
-    from IA_YOLO import IAValidator
-
     predictions = {}
-    base_validator = IAValidator if settings["model"] == "ia_yolo" else DetectionValidator
 
-    class TestValidator(base_validator):
+    class TestValidator(DetectionValidator):
         """Reuse test preprocessing and collect detections for the shared AP calculation."""
 
         def get_desc(self):
@@ -153,7 +173,7 @@ def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
     """Predict on the held-out images and return boxes in original image pixels."""
     from transformers import RTDetrImageProcessor, RTDetrV2ForObjectDetection
 
-    from train_ViT import RTDetrDataset
+    from train_ViT import RTDetrDataset, clip_rtdetr_detections
 
     processor = RTDetrImageProcessor.from_pretrained(checkpoint, local_files_only=True)
     model = RTDetrV2ForObjectDetection.from_pretrained(checkpoint, local_files_only=True)
@@ -178,22 +198,17 @@ def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
                 outputs, threshold=SCORE_THRESHOLD, target_sizes=target_sizes
             )[0]
 
-        # Clip away the padding, then undo the resize on each axis.
-        boxes = detections["boxes"].detach().to(device="cpu", dtype=torch.float32).clone()
-        boxes[:, 0::2].clamp_(0, resized_width).mul_(original_width / resized_width)
-        boxes[:, 1::2].clamp_(0, resized_height).mul_(original_height / resized_height)
-        valid = (boxes[:, 2] > boxes[:, 0]) & (boxes[:, 3] > boxes[:, 1])
-        predictions[image_path.name] = {
-            "boxes": boxes[valid],
-            "labels": detections["labels"].to(device="cpu", dtype=torch.int64)[valid],
-            "scores": detections["scores"].to(device="cpu", dtype=torch.float32)[valid],
-        }
+        clipped = clip_rtdetr_detections(detections, resized_width, resized_height)
+        # Undo the resize to match test labels in original image pixels.
+        clipped["boxes"][:, 0::2].mul_(original_width / resized_width)
+        clipped["boxes"][:, 1::2].mul_(original_height / resized_height)
+        predictions[image_path.name] = clipped
 
     return predictions
 
 
 def compute_average_precision(predictions, targets, weather_groups, class_names):
-    """Compute per-class AP and mean AP for each weather subset."""
+    """Compute overall, per-class, and per-weather AP scores."""
 
     def compute_map(image_names, class_metrics=False):
         metric = MeanAveragePrecision(
@@ -213,9 +228,15 @@ def compute_average_precision(predictions, targets, weather_groups, class_names)
     ))
 
     rows = []
+    rows.append(("overall", "all", len(targets), scores["map"].item()))
+
+    individual_labels = [
+        target["labels"][target["iscrowd"] == 0] if "iscrowd" in target else target["labels"]
+        for target in targets.values()
+    ]
     for class_id, class_name in enumerate(class_names):
         ap = class_ap.get(class_id, -1.0)
-        image_count = sum(bool((target["labels"] == class_id).any()) for target in targets.values())
+        image_count = sum(bool((labels == class_id).any()) for labels in individual_labels)
         rows.append(("class", class_name, image_count, ap))
 
     for weather, image_names in weather_groups.items():
@@ -257,7 +278,7 @@ def evaluate_run(run_directory, requested_device):
         f"  Experiment:       {configuration['experiment']}\n"
         f"  Best checkpoint:  {checkpoint}\n"
         f"  Test images:      {len(image_paths):,}\n"
-        f"  Image size:       {settings['image_size']} (long side)\n"
+        f"  Image size:       {settings['image_size']}\n"
         f"  Device:           {device}\n"
         "  IoU thresholds:   0.50 to 0.90 in steps of 0.05\n"
         "====================================="

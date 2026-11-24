@@ -1,0 +1,7 @@
+{
+  "runs": {
+    "Plain YOLO12m": "runs/plain_yolo/2026-11-15_22-07-20_291959",
+    "Augmented YOLO12m": "runs/yolo_augmented/2026-11-16_09-06-34_488784",
+    "IA-YOLO12m": "runs/ia_yolo/2026-11-17_00-17-04_717103"
+  }
+}

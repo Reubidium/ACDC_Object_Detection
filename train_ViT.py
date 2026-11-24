@@ -1,9 +1,13 @@
-"""Training and validation loops for the ACDC RT-DETRv2 detector."""
+"""Training and validation loops for the RT-DETRv2 detector."""
 
-from copy import deepcopy
+from copy import copy, deepcopy
 import csv
 from importlib.util import find_spec
 import math
+import random
+
+import numpy as np
+from ultralytics.data.augment import RandomHSV
 from pathlib import Path
 from time import perf_counter
 from transformers import RTDetrV2ForObjectDetection
@@ -28,16 +32,21 @@ def read_rtdetr_dataset_config(dataset_yaml):
 
 
 class RTDetrDataset:
-    """Read the same exported PNGs and labels used by the YOLO trainers."""
+    """Read exported images and their YOLO-format labels."""
 
     def __init__(self, image_directory, processor, image_size):
         image_directory = Path(image_directory)
-        self.image_paths = sorted(image_directory.glob("*.png"))
+        self.image_paths = sorted(
+            path for path in image_directory.glob("*")
+            if path.is_file() and path.suffix.lower() in {".jpg", ".jpeg", ".png"}
+        )
         if not self.image_paths:
-            raise ValueError(f"No exported PNGs found in {image_directory}. Run preprocess.py first.")
+            raise ValueError(f"No exported images found in {image_directory}. Run preprocess.py first.")
         self.label_directory = image_directory.parent.parent / "labels" / image_directory.name
         self.processor = processor
         self.image_size = image_size
+        self.hsv = None
+        self.flip_probability = 0.0
         self._cached_images = None
 
     def __len__(self):
@@ -71,6 +80,17 @@ class RTDetrDataset:
         else:
             image, width, height = self._cached_images[index]
 
+        flip = False
+        if self.hsv is not None:
+            # Keep the right/bottom padding fixed and never modify cached pixels.
+            content = image.crop((0, 0, width, height))
+            bgr = np.asarray(content)[:, :, ::-1].copy()
+            self.hsv.apply_image({"img": bgr})
+            content = Image.fromarray(bgr[:, :, ::-1])
+            flip = random.random() < self.flip_probability
+            image = image.copy()
+            image.paste(ImageOps.mirror(content) if flip else content, (0, 0))
+
         annotations = []
         label_path = self.label_directory / f"{image_path.stem}.txt"
         for line in label_path.read_text(encoding="utf-8").splitlines():
@@ -80,6 +100,8 @@ class RTDetrDataset:
             center_x, center_y, box_width, box_height = map(
                 float, (center_x, center_y, box_width, box_height)
             )
+            if flip:
+                center_x = 1.0 - center_x
             # YOLO's normalized centers become COCO pixel corners and sizes.
             annotations.append({
                 "category_id": int(class_id),
@@ -100,14 +122,19 @@ class RTDetrDataset:
             do_pad=False,
             return_tensors="pt",
         )
-        return {"pixel_values": encoded["pixel_values"][0], "labels": encoded["labels"][0]}
+        return {
+            "pixel_values": encoded["pixel_values"][0],
+            "labels": encoded["labels"][0],
+            "image_size": (width, height),
+        }
 
 
 def collate_rtdetr(examples):
-    """Stack image tensors and retain each image's separate label dictionary."""
+    """Stack image tensors and retain the labels and unpadded size of each image."""
     return {
         "pixel_values": torch.stack([example["pixel_values"] for example in examples]),
         "labels": [example["labels"] for example in examples],
+        "image_sizes": [example["image_size"] for example in examples],
     }
 
 
@@ -194,34 +221,61 @@ def train_loop(loader, model, optimizer, scheduler, scaler, device, settings):
     return total_loss / images_seen
 
 
+def clip_rtdetr_detections(detection, width, height):
+    """Clip decoded boxes to the unpadded image and remove boxes with no area."""
+    boxes = detection["boxes"].detach().to(device="cpu", dtype=torch.float32).clone()
+    boxes[:, 0::2].clamp_(0, width)
+    boxes[:, 1::2].clamp_(0, height)
+    valid = (boxes[:, 2] > boxes[:, 0]) & (boxes[:, 3] > boxes[:, 1])
+    return {
+        "boxes": boxes[valid],
+        "labels": detection["labels"].detach().to(device="cpu", dtype=torch.int64)[valid],
+        "scores": detection["scores"].detach().to(device="cpu", dtype=torch.float32)[valid],
+    }
+
+
 @torch.inference_mode()
-def eval_loop(loader, model, processor, metric, device):
-    """Calculate validation AP using the same coordinate space for both sets of boxes."""
+def eval_loop(loader, model, processor, metric, device, *, compute_loss=False):
+    """Score a split in inference mode, optionally averaging loss over its images."""
     from torchvision.ops import box_convert
 
     model.eval()
     metric.reset()
+    loss_sum = 0.0
+    images_seen = 0
     for batch in loader:
-        outputs = model(pixel_values=batch["pixel_values"].to(device, non_blocking=True))
-        sizes = torch.stack([label["orig_size"] for label in batch["labels"]])
+        pixels = batch["pixel_values"].to(device, non_blocking=True)
+        labels = None
+        if compute_loss:
+            labels = [
+                {name: value.to(device, non_blocking=True) for name, value in target.items()}
+                for target in batch["labels"]
+            ]
+        outputs = model(pixel_values=pixels, labels=labels)
+        if compute_loss:
+            loss_sum += outputs.loss.item() * len(pixels)
+            images_seen += len(pixels)
+        # Decode against the padded canvas before clipping to the real image.
+        padded_sizes = torch.stack([label["orig_size"] for label in batch["labels"]])
         predictions = processor.post_process_object_detection(
-            outputs, threshold=0.0, target_sizes=sizes.to(device)
+            outputs, threshold=0.0, target_sizes=padded_sizes.to(device)
         )
 
         targets = []
-        for label, size in zip(batch["labels"], sizes, strict=True):
+        for label, size in zip(batch["labels"], padded_sizes, strict=True):
             height, width = size.tolist()
             boxes = box_convert(label["boxes"], in_fmt="cxcywh", out_fmt="xyxy")
             boxes = boxes * boxes.new_tensor([width, height, width, height])
             targets.append({"boxes": boxes, "labels": label["class_labels"]})
         predictions = [
-            {name: value.detach().cpu() for name, value in detection.items()}
-            for detection in predictions
+            clip_rtdetr_detections(detection, width, height)
+            for detection, (width, height) in zip(predictions, batch["image_sizes"], strict=True)
         ]
         metric.update(predictions, targets)
 
     scores = metric.compute()
-    return float(scores["map"]), float(scores["map_50"])
+    metric.reset()
+    return float(scores["map"]), float(scores["map_50"]), loss_sum / images_seen if compute_loss else None
 
 
 def save_training_plot(history, path):
@@ -246,8 +300,6 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
     if missing:
         raise ModuleNotFoundError(f"RT-DETR training requires: {', '.join(missing)}")
 
-    if settings["augmentation"]:
-        raise ValueError("This RT-DETR experiment requires augmentation=false.")
     if settings["optimizer"].lower() != "adamw":
         raise ValueError("The RT-DETR trainer supports AdamW.")
 
@@ -272,6 +324,16 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
         train_dataset.cache_images()
         val_dataset.cache_images()
 
+    # Share the image cache while measuring training mAP on unaugmented inputs.
+    train_eval_dataset = copy(train_dataset) if settings.get("compute_training_map", False) else None
+    if settings["augmentation"]:
+        recipe = settings["augmentation_settings"]
+        unsupported = recipe.keys() - {"hsv_h", "hsv_s", "hsv_v", "fliplr"}
+        if unsupported:
+            raise ValueError(f"Unsupported RT-DETR augmentations: {sorted(unsupported)}")
+        train_dataset.hsv = RandomHSV(recipe.get("hsv_h", 0), recipe.get("hsv_s", 0), recipe.get("hsv_v", 0))
+        train_dataset.flip_probability = recipe.get("fliplr", 0)
+
     loader_options = {
         "batch_size": settings["batch_size"],
         "num_workers": workers,
@@ -280,6 +342,10 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
     }
     generator = torch.Generator().manual_seed(settings["seed"])
     train_loader = DataLoader(train_dataset, shuffle=True, generator=generator, **loader_options)
+    train_eval_loader = None
+    if train_eval_dataset is not None:
+        train_eval_loader = DataLoader(train_eval_dataset, shuffle=False,
+                                      generator=torch.Generator().manual_seed(settings["seed"]), **loader_options)
     val_loader = DataLoader(val_dataset, shuffle=False, **loader_options)
     metric = MeanAveragePrecision(box_format="xyxy")
 
@@ -289,18 +355,24 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
     )
     accumulation = settings["effective_batch_size"] // settings["batch_size"]
     updates_per_epoch = math.ceil(len(train_loader) / accumulation)
+    warmup_epochs = settings.get("warmup_epochs", 3.0)
+    if not math.isfinite(warmup_epochs) or warmup_epochs < 0:
+        raise ValueError("warmup_epochs must be finite and nonnegative.")
+    warmup_steps = round(warmup_epochs * updates_per_epoch)
     scheduler = get_linear_schedule_with_warmup(
         optimizer,
-        num_warmup_steps=settings["warmup_steps"],
+        num_warmup_steps=warmup_steps,
         num_training_steps=updates_per_epoch * settings["epochs"],
     )
     scaler = torch.amp.GradScaler("cuda", enabled=use_cuda and settings["amp"])
 
     print(f"Training device: {device}")
     print(f"Training images: {len(train_dataset):,} | Validation images: {len(val_dataset):,}")
+    print(f"Learning-rate warmup: {warmup_epochs:g} epochs, {warmup_steps:,} optimizer updates "
+          f"({updates_per_epoch:,} updates per epoch).")
     best_checkpoint = run_directory / "best_model"
     best_map, stale_epochs, history = -1.0, 0, []
-    columns = ("epoch", "train_loss", "val_map50_95", "val_map50", "learning_rate", "epoch_seconds")
+    columns = ("epoch", "train_loss", "train_map50_95", "val_loss", "val_map50_95", "val_map50", "learning_rate", "epoch_seconds")
     with (run_directory / "training.csv").open("w", newline="", encoding="utf-8") as log:
         writer = csv.DictWriter(log, fieldnames=columns)
         writer.writeheader()
@@ -309,7 +381,10 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
             learning_rate = optimizer.param_groups[0]["lr"]
             print(f"\nRT-DETR | Epoch {epoch}/{settings['epochs']}")
             loss = train_loop(train_loader, model, optimizer, scheduler, scaler, device, settings)
-            val_map, val_map50 = eval_loop(val_loader, model, processor, metric, device)
+            val_map, val_map50, val_loss = eval_loop(val_loader, model, processor, metric, device, compute_loss=True)
+            train_map = None
+            if train_eval_loader is not None:
+                train_map, _, _ = eval_loop(train_eval_loader, model, processor, metric, device)
             if not math.isfinite(val_map) or val_map < 0:
                 raise RuntimeError("Validation mAP is undefined. Check the exported validation labels.")
 
@@ -323,6 +398,8 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
             row = {
                 "epoch": epoch,
                 "train_loss": loss,
+                "train_map50_95": train_map,
+                "val_loss": val_loss,
                 "val_map50_95": val_map,
                 "val_map50": val_map50,
                 "learning_rate": learning_rate,

@@ -1,50 +1,81 @@
 {
   "shared": {
-    "seed": 8,
-    "train_split": 0.9,
-    "image_size": 1920,
-    "batch_size": 1,
-    "epochs": 100,
-    "patience": 20,
-    "augmentation": false,
-    "effective_batch_size": 16,
+    "ACDC_dataset_only": false,
+
+    "BDD100K_image_size": 1280,
+    "BDD100K_batch_size": 4,
+    "BDD100K_epochs": 30,
+    "BDD100K_patience": 5,
+    "BDD100K_learning_rate": 0.0001,
+
+    "ACDC_image_size": 1920,
+    "ACDC_batch_size": 1,
+    "ACDC_epochs": 100,
+    "ACDC_patience": 10,
+    "ACDC_learning_rate": 0.0001,
+    "ACDC_cache": "ram",
+
     "optimizer": "AdamW",
-    "learning_rate": 0.0001,
+    "effective_batch_size": 64,
     "weight_decay": 0.0005,
+    "warmup_epochs": 3.0,
+    "warmup_bias_lr": 0.0,
+
+    "augmentation": false,
+    "augmentation_settings": {
+      "hsv_h": 0.015,
+      "hsv_s": 0.7,
+      "hsv_v": 0.4,
+      "fliplr": 0.5
+    },
+
     "device": "auto",
-    "dataloader_workers": 4,
-    "deterministic": true,
     "amp": true,
-    "cache": "ram",
-    "plots": true
+    "dataloader_workers": 4,
+    "seed": 8,
+    "deterministic": true,
+
+    "plots": true,
+    "compute_training_map": false
   },
+
   "experiments": {
-    "plain_yolo": {
+    "plain_yolo_baseline": {
       "model": "yolo",
       "checkpoint": "yolo12m.pt"
     },
-    "ia_yolo": {
+    "ia_yolo_baseline": {
       "model": "ia_yolo",
       "checkpoint": "yolo12m.pt",
       "preview_every": 5
     },
-    "rtdetr": {
-      "model": "rtdetr",
-      "checkpoint": "PekingU/rtdetr_v2_r18vd",
-      "warmup_steps": 270,
-      "max_grad_norm": 0.1,
-      "deterministic": false
-    },
-    "yolo_augmented": {
+    "plain_yolo_augmented": {
       "model": "yolo",
       "checkpoint": "yolo12m.pt",
-      "augmentation": true,
-      "augmentation_settings": {
-        "hsv_h": 0.015,
-        "hsv_s": 0.7,
-        "hsv_v": 0.4,
-        "fliplr": 0.5
-      }
+      "augmentation": true
+    },
+    "ia_yolo_augmented": {
+      "model": "ia_yolo",
+      "checkpoint": "yolo12m.pt",
+      "preview_every": 5,
+      "augmentation": true
+    },
+    "rtdetr_baseline": {
+      "model": "rtdetr",
+      "checkpoint": "PekingU/rtdetr_v2_r18vd",
+      "max_grad_norm": 0.1,
+      "deterministic": false,
+      "BDD100K_batch_size": 8,
+      "ACDC_batch_size": 4
+    },
+    "rtdetr_augmented": {
+      "model": "rtdetr",
+      "checkpoint": "PekingU/rtdetr_v2_r18vd",
+      "max_grad_norm": 0.1,
+      "deterministic": false,
+      "BDD100K_batch_size": 8,
+      "ACDC_batch_size": 4,
+      "augmentation": true
     }
   }
 }

@@ -1,84 +1,50 @@
+import argparse
+import json
 import yaml
 import constants
-import random
 import shutil
 from torch.utils.data import Subset
-from acdc_dataset import ACDCDetection, CLASSES as ACDC_CLASSES, CONDITIONS as ACDC_WEATHERS
-from utils import load_config
+from acdc_dataset import ACDCDetection
+from BDD100k_dataset import BDD100kDetection
 from pathlib import Path
 
-def get_image_path_and_id(dataset, image_index):
-    record = dataset.records[image_index]
-    return record["image_path"], record["image_id"]
+# Choose the smallest recording of each weather condition for validation. The rest of the images are used for training
+VALIDATION_RECORDINGS = {
+    "fog": "0476",
+    "night": "0351",
+    "rain": "0402",
+    "snow": "0122",
+}
 
 
-def get_training_validation_indexes(original_train_dataset, train_split, seed):
+def get_training_validation_indexes(dataset):
+    """Hold out every chapter of one recording per weather."""
     train_indexes = []
     val_indexes = []
-    random_generator = random.Random(seed)
-
-    for current_weather in ACDC_WEATHERS:
-        # Find the indices of all images with this weather condition
-        weather_indices = []
-        for image_index, record in enumerate(original_train_dataset.records):
-            if record["condition"] == current_weather:
-                weather_indices.append(image_index)
-
-        # Check that we found the expected number of images
-        if len(weather_indices) != constants.NUM_IMAGES_PER_WEATHER:
-            raise ValueError(
-                f"Expected {constants.NUM_IMAGES_PER_WEATHER} official training images for {current_weather}."
-            )
-
-        # Sort index values for reproducible shuffle behavior
-        weather_indices.sort(
-            key=lambda i: get_image_path_and_id(original_train_dataset, i)
-        )
-
-        # Reuse the seeded generator for a reproducible shuffle of each weather group.
-        random_generator.shuffle(weather_indices)
-
-        # Split indexes between training and validation
-        training_count = int(train_split * len(weather_indices))
-        training_for_weather = weather_indices[:training_count]
-        validation_for_weather = weather_indices[training_count:]
-
-        # Extend adds individual indices rather than a nested list
-        train_indexes.extend(training_for_weather)
-        val_indexes.extend(validation_for_weather)
-
+    for index, record in enumerate(dataset.records):
+        # The final four digits identify the recording across GoPro chapters
+        recording = Path(record["image_path"]).parent.name[-4:]
+        if recording == VALIDATION_RECORDINGS[record["condition"]]:
+            val_indexes.append(index)
+        else:
+            train_indexes.append(index)
     return train_indexes, val_indexes
 
 
-def read_setting(config, name, default):
-    """Read a configuration value and print whether it came from JSON or a default."""
-    value = config.get(name, default)
-    source = "JSON file" if name in config else "default; no JSON value loaded"
-    print(f"Using {name} = {value} ({source})")
-    return value
+def get_export_filename(record):
+    """Preserve BDD100K fog tags for preview selection."""
+    filename = record["filename"]
+    if record.get("weather") == "foggy":
+        return f"fog_{filename}"
+    return filename
 
 
-def read_preprocessing_settings():
-    """Read preparation settings and print the values used for this dataset."""
-    config = load_config(Path("configs/experiments.json"))
-    shared = config.get("shared", {})
-    if not isinstance(shared, dict):
-        raise ValueError("The shared settings in configs/experiments.json must be a JSON object.")
-    settings = {
-        "seed": read_setting(shared, "seed", default=8),
-        "train_split": read_setting(shared, "train_split", default=0.9),
-    }
-    settings["val_split"] = 1.0 - settings["train_split"]
-    print(f"Using val_split = {settings['val_split']:.2f} (derived from train_split)")
-    return settings
-
-
-def validate_existing_yolo_split_files(split_name_subset_dictionary):
+def validate_existing_yolo_split_files(split_name_subset_dictionary, dataset_output_dir):
     """Check current exported files against the expected split contents before copying"""
     # Check every split before copying anything. Old exports must match this split
     for split_name, subset in split_name_subset_dictionary.items():
         expected_image_names = {
-            subset.dataset.records[i]["filename"] for i in subset.indices
+            get_export_filename(subset.dataset.records[i]) for i in subset.indices
         }
         expected_label_names = {
             f"{Path(name).stem}.txt" for name in expected_image_names
@@ -88,7 +54,7 @@ def validate_existing_yolo_split_files(split_name_subset_dictionary):
             ("images", expected_image_names),
             ("labels", expected_label_names),
         ):
-            output_dir = constants.YOLO_DATASET_PATH / folder_name / split_name
+            output_dir = dataset_output_dir / folder_name / split_name
             existing_names = set()
             if output_dir.is_dir():
                 existing_names = {
@@ -99,9 +65,9 @@ def validate_existing_yolo_split_files(split_name_subset_dictionary):
                 raise ValueError(
                     f"Export stopped: {output_dir} contains files that do not belong "
                     f"to the current '{split_name}' split. "
-                    "Set YOLO_DATASET_PATH in constants.py to a new output folder, "
+                    "Choose a new output folder for this dataset in constants.py, "
                     "then rerun preprocess.py."
-    )
+                )
 
 
 def acdc_box_to_yolo(box, image_width, image_height):
@@ -129,16 +95,16 @@ def get_YOLO_labels(image, objects):
 
     return sorted(yolo_labels)
 
-def create_yolo_dataset(split_name_subset_dictionary):
+def create_yolo_dataset(split_name_subset_dictionary, dataset_output_dir):
     for split_name, subset in split_name_subset_dictionary.items():
-        image_output_dir = constants.YOLO_DATASET_PATH / "images" / split_name
-        label_output_dir = constants.YOLO_DATASET_PATH / "labels" / split_name
+        image_output_dir = dataset_output_dir / "images" / split_name
+        label_output_dir = dataset_output_dir / "labels" / split_name
         image_output_dir.mkdir(parents=True, exist_ok=True)
         label_output_dir.mkdir(parents=True, exist_ok=True)
 
         for image, target in subset:
             # Get image and save it to the appropriate directory
-            image_filename = target["filename"]
+            image_filename = get_export_filename(target)
             shutil.copy2(target["image_path"], image_output_dir / image_filename)
 
             # Get YOLO labels, write them to a text file, save it to the appropriate directory
@@ -148,19 +114,34 @@ def create_yolo_dataset(split_name_subset_dictionary):
             label_path.write_text(label_text, encoding="utf-8")
 
 
-def prepare_dataset():
-    settings = read_preprocessing_settings()
-    
-    for split in ["train", "val", "test"]:
-        (constants.YOLO_DATASET_PATH / "images" / split).mkdir(parents=True, exist_ok=True)
-        (constants.YOLO_DATASET_PATH / "labels" / split).mkdir(parents=True, exist_ok=True)
+def export_acdc_crowd_annotations(test_dataset, output_dir):
+    """Save test crowd boxes in pixel xyxy coordinates, keyed by exported filename."""
+    annotations = {}
+    for index in test_dataset.indices:
+        record = test_dataset.dataset.records[index]
+        if not record["crowd_objects"]:
+            continue
+        boxes = []
+        for obj in record["crowd_objects"]:
+            left, top, width, height = obj["bbox"]
+            boxes.append({
+                "class_id": constants.CLASS_NAME_TO_ID[obj["name"]],
+                "bbox": [left, top, left + width, top + height],
+            })
+        annotations[get_export_filename(record)] = boxes
+    path = output_dir / constants.ACDC_CROWD_ANNOTATIONS_FILENAME
+    path.write_text(json.dumps(annotations, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def prepare_ACDC_dataset():
+    output_dir = constants.YOLO_DATASET_PATH_ACDC
 
     ACDC_original_train_dataset = ACDCDetection(root=constants.ACDC_ROOT, image_set="train")    # Load original training images into custom dataset
     ACDC_test_dataset = ACDCDetection(root=constants.ACDC_ROOT, image_set="val")                # Official test set contains no labels. Load val as test images into cusotm dataset
-    print("Skipped crowd/ignore boxes:",
+    print("Excluded crowd/ignore boxes from YOLO labels:",
           ACDC_original_train_dataset.skipped_boxes + ACDC_test_dataset.skipped_boxes)
 
-    train_indexes, val_indexes = get_training_validation_indexes(ACDC_original_train_dataset, settings["train_split"], settings["seed"])
+    train_indexes, val_indexes = get_training_validation_indexes(ACDC_original_train_dataset)
 
     # Create datasets that select the chosen images
     train_dataset = Subset(ACDC_original_train_dataset, train_indexes)
@@ -179,16 +160,57 @@ def prepare_dataset():
     for split_name, subset in split_name_subset_dictionary.items():
         print(f"{split_name}: {len(subset)} images")
 
-    validate_existing_yolo_split_files(split_name_subset_dictionary)
+    create_yolo_dataset(split_name_subset_dictionary, output_dir)
+    export_acdc_crowd_annotations(test_dataset, output_dir)
 
-    create_yolo_dataset(split_name_subset_dictionary)
-
-    with open(str((constants.YOLO_DATASET_PATH / "ACDC.yaml").resolve()), "w") as yaml_file:
+    yaml_path = output_dir / "ACDC.yaml"
+    with yaml_path.open("w", encoding="utf-8") as yaml_file:
         yaml.safe_dump(constants.ACDC_YAML, yaml_file, sort_keys=False)
 
-    # Print the generated dataset YAML
-    with open(constants.YOLO_DATASET_PATH / "ACDC.yaml", "r") as yaml_file:
-        print(yaml_file.read())
+    print(yaml_path.read_text(encoding="utf-8"))
+
+
+def prepare_BDD100K_dataset():
+    output_dir = constants.YOLO_DATASET_PATH_BDD100K
+
+    BDD100K_train_dataset = BDD100kDetection(root=constants.BDD100K_ROOT, image_set="train")  # Load original training images into custom dataset
+    BDD100K_val_dataset = BDD100kDetection(root=constants.BDD100K_ROOT, image_set="val")      # Load original validation images into custom dataset
+    print("Skipped boxes outside the shared ACDC classes:",
+          BDD100K_train_dataset.skipped_boxes + BDD100K_val_dataset.skipped_boxes)
+
+    # Collect the datasets and print their sizes.
+    split_name_subset_dictionary = {
+        "train": Subset(BDD100K_train_dataset, range(len(BDD100K_train_dataset))),
+        "val": Subset(BDD100K_val_dataset, range(len(BDD100K_val_dataset))),
+    }
+    for split_name, subset in split_name_subset_dictionary.items():
+        print(f"{split_name}: {len(subset)} images")
+
+    validate_existing_yolo_split_files(split_name_subset_dictionary, output_dir)
+
+    create_yolo_dataset(split_name_subset_dictionary, output_dir)
+
+    yaml_path = output_dir / "BDD100K.yaml"
+    with yaml_path.open("w", encoding="utf-8") as yaml_file:
+        yaml.safe_dump(constants.BDD100K_YAML, yaml_file, sort_keys=False)
+
+    print(yaml_path.read_text(encoding="utf-8"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Create YOLO datasets.")
+    parser.add_argument(
+        "--dataset",
+        choices=("acdc", "bdd100k"),
+        help="Create only the selected dataset. By default, create both.",
+    )
+    args = parser.parse_args()
+
+    if args.dataset in (None, "bdd100k"):
+        prepare_BDD100K_dataset()
+    if args.dataset in (None, "acdc"):
+        prepare_ACDC_dataset()
+
 
 if __name__ == "__main__":
-    prepare_dataset()
+    main()

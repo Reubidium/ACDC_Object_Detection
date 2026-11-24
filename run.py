@@ -1,12 +1,13 @@
-"""Launch selected ACDC experiments and save their run configurations."""
+"""Train selected experiments on BDD100K and fine-tune on ACDC."""
 
 import argparse
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 from utils import load_config
-from constants import ACDC_CLASSES, YOLO_DATASET_PATH
-from train import train_experiment
+from constants import ACDC_CLASSES, YOLO_DATASET_PATH_ACDC, YOLO_DATASET_PATH_BDD100K
+from train import run_training
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -44,14 +45,29 @@ def create_run_directory(experiment_name):
 
 
 def save_run_configuration(run_directory, configuration):
-    """Save the merged settings and the checkpoint path when available."""
+    """Save configuration paths relative to the project root."""
+    stored_configuration = configuration.copy()
+    for key in ("dataset_yaml", "best_checkpoint"):
+        if key in stored_configuration:
+            path = Path(stored_configuration[key])
+            if path.is_absolute():
+                stored_configuration[key] = os.path.relpath(path, PROJECT_ROOT)
+
+    settings = stored_configuration.get("settings")
+    if isinstance(settings, dict) and "checkpoint" in settings:
+        settings = settings.copy()
+        checkpoint = Path(settings["checkpoint"])
+        if checkpoint.is_absolute():
+            settings["checkpoint"] = os.path.relpath(checkpoint, PROJECT_ROOT)
+        stored_configuration["settings"] = settings
+
     configuration_path = run_directory / "configuration.json"
     with configuration_path.open("w", encoding="utf-8") as file:
-        json.dump(configuration, file, indent=2)
+        json.dump(stored_configuration, file, indent=2)
         file.write("\n")
 
 
-def print_training_configuration(configuration, run_directory, shared, class_count):
+def print_training_configuration(configuration, run_directory, class_count):
     """Print the dataset, model, and training settings before launching a run."""
     settings = configuration["settings"]
     dataset_yaml = Path(configuration["dataset_yaml"])
@@ -59,26 +75,31 @@ def print_training_configuration(configuration, run_directory, shared, class_cou
     image_counts = {}
     for split in ("train", "val", "test"):
         images = data_directory / "images" / split
-        image_counts[split] = (
-            f"{sum(1 for path in images.glob('*.png') if path.is_file()):,}"
-            if images.is_dir()
-            else "Unavailable"
-        )
+        if images.is_dir():
+            count = sum(
+                path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg"}
+                for path in images.iterdir()
+            )
+            image_counts[split] = f"{count:,}"
+        else:
+            image_counts[split] = "Unavailable"
 
-    train_split = shared.get("train_split", 0.9)
+    if configuration["dataset"] == "ACDC":
+        split_details = "  Split source:                  ACDC train grouped by recording, official val as test\n"
+    else:
+        split_details = "  Split source:                  Official BDD100K train and validation\n"
     augmentation = "Enabled" if settings.get("augmentation") else "Disabled"
     print(
         "\n========== Training Configuration ==========\n"
         f"Run directory: {run_directory}\n"
         "\nDataset parameters\n"
+        f"  Dataset:                       {configuration['dataset']}\n"
         f"  Data directory:                {data_directory}\n"
         f"  Dataset YAML:                  {dataset_yaml}\n"
         f"  Exported training images:      {image_counts['train']}\n"
         f"  Exported validation images:    {image_counts['val']}\n"
         f"  Exported test images:          {image_counts['test']}\n"
-        f"  Configured split seed:         {shared.get('seed', 8)}\n"
-        f"  Configured training split:     {train_split:.1%}\n"
-        f"  Configured validation split:   {1 - train_split:.1%}\n"
+        f"{split_details}"
         f"  Configured image size:         {settings['image_size']}\n"
         f"  Number of classes:             {class_count}\n"
         "\nModel parameters\n"
@@ -90,6 +111,8 @@ def print_training_configuration(configuration, run_directory, shared, class_cou
         f"  Maximum epochs:                {settings['epochs']}\n"
         f"  Early stopping patience:       {settings.get('patience', 'Trainer default')}\n"
         f"  Learning rate:                 {settings.get('learning_rate', 'Trainer default')}\n"
+        f"  Warmup epochs:                 {settings.get('warmup_epochs', 3.0)}\n"
+        f"  Warmup bias learning rate:     {settings.get('warmup_bias_lr', 0.0)}\n"
         f"  Optimizer:                     {settings.get('optimizer', 'Trainer default')}\n"
         f"  Weight decay:                  {settings.get('weight_decay', 'Trainer default')}\n"
         f"  Augmentation:                  {augmentation}\n"
@@ -100,6 +123,26 @@ def print_training_configuration(configuration, run_directory, shared, class_cou
         f"  Prefetch factor:               {settings.get('prefetch_factor', 'Trainer default')}\n"
         "============================================"
     )
+
+
+def train(run_directory, configuration):
+    """Train on one dataset and record the best validation checkpoint."""
+    save_run_configuration(run_directory, configuration)
+    print_training_configuration(configuration, run_directory, len(ACDC_CLASSES))
+
+    checkpoint = run_training(
+        settings=configuration["settings"],
+        dataset_yaml=Path(configuration["dataset_yaml"]),
+        run_directory=run_directory,
+    )
+    checkpoint_path = (run_directory / checkpoint).resolve()
+    if not checkpoint_path.exists():
+        raise FileNotFoundError(f"Selected checkpoint does not exist: {checkpoint_path}")
+
+    configuration["best_checkpoint"] = str(checkpoint_path)
+    save_run_configuration(run_directory, configuration)
+    print(f"Best checkpoint: {checkpoint_path}")
+    return checkpoint_path
 
 
 def main(argv=None):
@@ -126,37 +169,61 @@ def main(argv=None):
     selected_names = list(experiments) if args.all else args.experiments
     unknown_names = [name for name in selected_names if name not in experiments]
     if unknown_names:
-        parser.error(f"Unknown experiment(s): {', '.join(unknown_names)}. Available: {available}") 
+        parser.error(f"Unknown experiment(s): {', '.join(unknown_names)}. Available: {available}")
 
-    dataset_yaml = PROJECT_ROOT / YOLO_DATASET_PATH / "ACDC.yaml"
-    if not dataset_yaml.is_file():
-        parser.error(f"Dataset config not found at {dataset_yaml}. Run preprocess.py first.")
-
+    acdc_dataset_yaml = PROJECT_ROOT / YOLO_DATASET_PATH_ACDC / "ACDC.yaml"
+    bdd_dataset_yaml = PROJECT_ROOT / YOLO_DATASET_PATH_BDD100K / "BDD100K.yaml"
+    selected_settings = []
     for experiment_name in selected_names:
         settings = shared.copy()
         settings.update(experiments[experiment_name])
+        if not isinstance(settings.setdefault("ACDC_dataset_only", False), bool):
+            parser.error(f"ACDC_dataset_only must be true or false for {experiment_name}.")
+        selected_settings.append((experiment_name, settings))
+
+    required_datasets = [acdc_dataset_yaml]
+    if any(not settings["ACDC_dataset_only"] for _, settings in selected_settings):
+        required_datasets.append(bdd_dataset_yaml)
+    for dataset_yaml in required_datasets:
+        if not dataset_yaml.is_file():
+            parser.error(f"Dataset config not found at {dataset_yaml}. Run preprocess.py first.")
+
+    for experiment_name, settings in selected_settings:
+        settings["image_size"] = settings["ACDC_image_size"]
+        settings["batch_size"] = settings["ACDC_batch_size"]
+        settings["epochs"] = settings["ACDC_epochs"]
+        settings["patience"] = settings["ACDC_patience"]
+        settings["learning_rate"] = settings.get("ACDC_learning_rate", 0.0001)
+        settings["cache"] = settings.get("ACDC_cache", False)
         run_directory, created_at = create_run_directory(experiment_name)
-        configuration = {
+        acdc_configuration = {
             "experiment": experiment_name,
             "created_at": created_at,
-            "dataset_yaml": str(dataset_yaml),
+            "dataset": "ACDC",
+            "dataset_yaml": str(acdc_dataset_yaml),
             "settings": settings,
         }
-        save_run_configuration(run_directory, configuration)
 
-        print_training_configuration(configuration, run_directory, shared, len(ACDC_CLASSES))
+        if not settings["ACDC_dataset_only"]:
+            bdd_settings = settings.copy()
+            bdd_settings["image_size"] = bdd_settings["BDD100K_image_size"]
+            bdd_settings["batch_size"] = bdd_settings["BDD100K_batch_size"]
+            bdd_settings["epochs"] = bdd_settings["BDD100K_epochs"]
+            bdd_settings["patience"] = bdd_settings["BDD100K_patience"]
+            bdd_settings["learning_rate"] = bdd_settings.get("BDD100K_learning_rate", 0.0001)
+            bdd_settings["cache"] = False
+            bdd_configuration = acdc_configuration.copy()
+            bdd_configuration.update({
+                "dataset": "BDD100K",
+                "dataset_yaml": str(bdd_dataset_yaml),
+                "settings": bdd_settings,
+            })
+            bdd_run_directory = run_directory / "bdd100k_pretraining"
+            bdd_run_directory.mkdir()
+            bdd_checkpoint = train(bdd_run_directory, bdd_configuration)
+            settings["checkpoint"] = str(bdd_checkpoint)
 
-        checkpoint = train_experiment(
-            settings=settings,
-            dataset_yaml=dataset_yaml,
-            run_directory=run_directory,
-        )
-        checkpoint_path = (run_directory / checkpoint).resolve()
-        if not checkpoint_path.exists():
-            raise FileNotFoundError(f"Selected checkpoint does not exist: {checkpoint_path}")
-        configuration["best_checkpoint"] = str(checkpoint_path)
-        save_run_configuration(run_directory, configuration)
-        print(f"Best checkpoint: {checkpoint_path}")
+        train(run_directory, acdc_configuration)
 
 
 if __name__ == "__main__":
