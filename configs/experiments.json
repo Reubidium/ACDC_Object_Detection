@@ -1,37 +1,44 @@
 {
   "shared": {
     "ACDC_dataset_only": false,
-    "seed": 8,
+
     "BDD100K_image_size": 1280,
     "BDD100K_batch_size": 4,
     "BDD100K_epochs": 30,
     "BDD100K_patience": 5,
     "BDD100K_learning_rate": 0.0001,
+
     "ACDC_image_size": 1920,
     "ACDC_batch_size": 1,
     "ACDC_epochs": 100,
     "ACDC_patience": 10,
     "ACDC_learning_rate": 0.0001,
-    "augmentation": false,
-    "effective_batch_size": 64,
+    "ACDC_cache": "ram",
+
     "optimizer": "AdamW",
+    "effective_batch_size": 64,
+    "weight_decay": 0.0005,
     "warmup_epochs": 3.0,
     "warmup_bias_lr": 0.0,
-    "weight_decay": 0.0005,
-    "device": "auto",
-    "dataloader_workers": 4,
-    "deterministic": true,
-    "amp": true,
-    "ACDC_cache": "ram",
-    "plots": true,
-    "compute_training_map": false,
+
+    "augmentation": false,
     "augmentation_settings": {
       "hsv_h": 0.015,
       "hsv_s": 0.7,
       "hsv_v": 0.4,
       "fliplr": 0.5
-    }
+    },
+
+    "device": "auto",
+    "amp": true,
+    "dataloader_workers": 4,
+    "seed": 8,
+    "deterministic": true,
+
+    "plots": true,
+    "compute_training_map": false
   },
+
   "experiments": {
     "plain_yolo_baseline": {
       "model": "yolo",
