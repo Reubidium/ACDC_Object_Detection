@@ -1,0 +1,110 @@
+\documentclass[10pt]{article}
+
+\usepackage[margin=0.6in]{geometry}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{hyperref}
+
+\hypersetup{colorlinks=true, urlcolor=black, linkcolor=black}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{2pt}
+\setlength{\textfloatsep}{6pt}
+\setlength{\floatsep}{6pt}
+\setlength{\intextsep}{6pt}
+\pagestyle{empty}
+
+\begin{document}
+
+\begin{center}
+{\large\bfseries Three RT-DETR experiments on ACDC\,+\,BDD100K}\\
+\small 22 November 2026
+\end{center}
+
+\noindent
+Both 640 trainings stall near 27\% validation mAP$_{50-95}$.
+The 1280 run reaches 30\% in 8.5~hours and peaks at 31.5\%.
+The adaptive front end does not raise the 640 score.
+Only the finished plain 640 model has a test score: 24.0\% mAP$_{50-95}$ and 39.8\% mAP$_{50}$.
+
+\begin{table}[H]
+\centering
+\caption{Score and training time. The adaptive 640 run is still going. The 1280 weights were not saved.}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & 640, plain & 640, adaptive & 1280, adaptive \\
+\midrule
+Machine & P4000, batch 4 & P4000, batch 4 & T4, batch 2 \\
+Status & Stopped, epoch 74 & Epoch 34 underway & Canceled, epoch 32 \\
+Best validation mAP & 27.34\% (epoch 54) & 27.37\% (epoch 29) & 31.47\% (epoch 20) \\
+Test mAP$_{50-95}$ / mAP$_{50}$ & 24.0\% / 39.8\% & not scored & not scored \\
+Time per epoch & 73 min & 83 min & 85 min \\
+Training time & 90.3 h & 45.5 h so far & 44 h \\
+Time to best / to 30\% & 66 h / never & 40 h / never & 28 h / 8.5 h \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{report_figures/validation_curves.png}
+\caption{Loss keeps falling after validation mAP flattens. The dashed line is 30\%.
+The 640 adaptive curve ends at epoch~33. The 1280 curve ends at epoch~31.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{report_figures/test_accuracy.png}
+\caption{Test accuracy of the plain 640 model only.
+Overall 24\% mAP$_{50-95}$ and 40\% mAP$_{50}$.
+Car is strongest (54\%). Rider and bicycle are weakest (9\%).
+Fog is 40\%; night and rain are 19\% and 18\%.}
+\end{figure}
+
+\noindent\textbf{How the three runs were trained.}
+All three fine-tune the same RT-DETRv2 ResNet-18 checkpoint on the full adverse-weather pool: 32{,}605 train images, 8{,}155 validation images, and 406 held-out test images.
+Fog images are drawn ten times more often than the others.
+Training uses AdamW, learning rate $10^{-4}$, mixed precision, and an effective batch of 16.
+The plain 640 run is the baseline.
+It uses a long side of 640 and a batch of 4 on the local Quadro P4000, for up to 150 epochs, and it stops if validation does not improve for 20 epochs.
+It was killed once and resumed, then stopped at epoch~74.
+The adaptive 640 run repeats that setup and only changes the model, so the front end can be compared at the same resolution.
+It is still in epoch~34.
+The 1280 run keeps that same adaptive model but moves to one Azure T4, because a 1280 image does not fit the P4000 at batch~4.
+The batch drops to 2 and gradients are accumulated so the effective batch stays 16.
+Its budget was 100 epochs.
+It was canceled during epoch~32.
+The weights were stored only on the GPU node and were deleted with it.
+
+\medskip
+\noindent\textbf{How train, validation, and test were divided.}
+The test set is fixed before any training split.
+It is the official labeled ACDC validation set, 406 images: 100 fog, 100 rain, 100 snow, and 106 night.
+No BDD100K image is in the test set.
+Those 406 images are never used to update the weights or to choose a checkpoint.
+They were scored once, after the plain 640 run had finished.
+
+The remaining images form one pool: the official ACDC training set (400 images in each weather) plus every BDD100K image labeled fog, night, rain, or snow.
+That pool is divided 80/20 into train and validation, separately for each weather and separately for ACDC and BDD100K, with seed~8.
+Each group keeps the same weather mix and the same source mix in both splits.
+This gives 32{,}605 training images and 8{,}155 validation images.
+For ACDC that is 320 train and 80 validation images in each weather.
+Validation is computed at the end of every epoch, and the checkpoint with the best validation mAP$_{50-95}$ is the one that would be tested.
+
+\medskip
+\noindent\textbf{How the two adaptive runs are designed.}
+Both put a small network in front of the detector and train the two together.
+From a 64$\times$64 preview, that network predicts a set of filter strengths for the full image.
+Gamma, color gain, tone, and sharpness are applied to every image, and the filters start near the identity so early training is close to the plain detector.
+Defog is applied only when the file name marks the frame as fog, because that filter can damage clear frames.
+The rider class has no COCO row of its own, so both runs copy the COCO person weights into the rider row.
+The plain run does not use the front end and does not copy person into rider.
+The only design difference between the two adaptive runs is the image size, 640 against 1280.
+
+\medskip
+\noindent
+Next training should be 1280 again, with each finished epoch saved while the job is still running, then scored on the same 406 test images.
+More 640 epochs are unlikely to leave the 27\% shelf.
+
+\end{document}
