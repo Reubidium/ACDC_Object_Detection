@@ -23,13 +23,17 @@ def _save_pair(before, after, folder, name, show):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     left, right = _picture(before), _picture(after)
+    _write_pair(left, right, folder, name, show, "IA")
+
+
+def _write_pair(left, right, folder, name, show, stage):
     width, height = left.size
     pair = Image.new("RGB", (2 * width, height + 24), "white")
     pair.paste(left, (0, 24))
     pair.paste(right, (width, 24))
     draw = ImageDraw.Draw(pair)
-    draw.text((8, 5), "Before IA", fill="black")
-    draw.text((width + 8, 5), "After IA", fill="black")
+    draw.text((8, 5), f"Before {stage}", fill="black")
+    draw.text((width + 8, 5), f"After {stage}", fill="black")
     right.save(folder / f"{name}_refined.png")
     pair.save(folder / f"{name}_comparison.jpg", quality=95)
     if show:
@@ -37,6 +41,39 @@ def _save_pair(before, after, folder, name, show):
         small = pair.copy()
         small.thumbnail((960, 520))
         display(small)
+
+
+class RestorationPreviews:
+    """Compare original validation frames with the cached detector inputs."""
+
+    def __init__(self, original_yaml, restored_yaml, run_directory, every):
+        import yaml
+
+        spec = yaml.safe_load(original_yaml.read_text(encoding="utf-8"))
+        directory = original_yaml.parent / spec.get("path", ".") / spec["val"]
+        files = sorted(p for p in directory.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png"})
+        self.paths = []
+        for weather in ("fog", "night", "rain", "snow"):
+            match = next((p for p in files if p.name.startswith(weather + "_")), None)
+            if match:
+                self.paths.append(match)
+        self.paths = self.paths or files[:1]
+        self.restored = restored_yaml.parent / "images" / "val"
+        self.folder = run_directory / "refinements" / "onerestore"
+        self.every = every
+
+    def save(self, epoch):
+        if epoch > 1 and epoch % self.every:
+            return
+        folder = self.folder / f"epoch_{epoch:04d}"
+        folder.mkdir(parents=True, exist_ok=True)
+        for path in self.paths:
+            with Image.open(path) as original, Image.open(self.restored / (path.stem + ".png")) as restored:
+                _write_pair(original.convert("RGB"), restored.convert("RGB"), folder, path.stem, False, "OneRestore")
+        print(f"OneRestore preview: epoch {epoch} -> {folder}")
+
+    def epoch_end(self, trainer):
+        self.save(trainer.epoch + 1)
 
 
 class TrainingPreviews:

@@ -38,6 +38,8 @@
     "seed": 8,
     "deterministic": true,
 
+    "preview_every": 5,
+    "onerestore_preview_every": 5,
     "plots": true,
     "compute_training_map": false
   },
@@ -89,52 +91,44 @@
     },
     "ia_yolo_baseline": {
       "model": "ia_yolo",
-      "checkpoint": "pretrained_weights/yolo12m.pt",
-      "preview_every": 5
+      "checkpoint": "pretrained_weights/yolo12m.pt"
     },
     "ia_yolo_augmented": {
       "model": "ia_yolo",
       "checkpoint": "pretrained_weights/yolo12m.pt",
-      "preview_every": 5,
       "augmentation": true
     },
     "ia_yolo_restored": {
       "model": "ia_yolo",
       "checkpoint": "pretrained_weights/yolo12m.pt",
-      "preview_every": 5,
       "use_onerestore": true
     },
     "ia_yolo_restored_augmented": {
       "model": "ia_yolo",
       "checkpoint": "pretrained_weights/yolo12m.pt",
-      "preview_every": 5,
       "augmentation": true,
       "use_onerestore": true
     },
     "ia_yolo_baseline_acdc_only": {
       "model": "ia_yolo",
       "checkpoint": "pretrained_weights/yolo12m.pt",
-      "preview_every": 5,
       "ACDC_dataset_only": true
     },
     "ia_yolo_augmented_acdc_only": {
       "model": "ia_yolo",
       "checkpoint": "pretrained_weights/yolo12m.pt",
-      "preview_every": 5,
       "augmentation": true,
       "ACDC_dataset_only": true
     },
     "ia_yolo_restored_acdc_only": {
       "model": "ia_yolo",
       "checkpoint": "pretrained_weights/yolo12m.pt",
-      "preview_every": 5,
       "use_onerestore": true,
       "ACDC_dataset_only": true
     },
     "ia_yolo_restored_augmented_acdc_only": {
       "model": "ia_yolo",
       "checkpoint": "pretrained_weights/yolo12m.pt",
-      "preview_every": 5,
       "augmentation": true,
       "use_onerestore": true,
       "ACDC_dataset_only": true

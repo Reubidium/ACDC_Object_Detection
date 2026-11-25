@@ -182,6 +182,10 @@ def main(argv=None):
             parser.error(f"ACDC_dataset_only must be true or false for {experiment_name}.")
         if not isinstance(settings.get("use_onerestore", False), bool):
             parser.error(f"use_onerestore must be true or false for {experiment_name}.")
+        for key in ("preview_every", "onerestore_preview_every"):
+            interval = settings.get(key, 0)
+            if type(interval) is not int or interval < 0:
+                parser.error(f"{key} must be a nonnegative integer for {experiment_name}.")
         selected_settings.append((experiment_name, settings))
 
     required_datasets = [acdc_dataset_yaml]

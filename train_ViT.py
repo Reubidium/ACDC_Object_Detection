@@ -316,7 +316,7 @@ def save_training_plot(history, path):
     plt.close(figure)
 
 
-def train_rtdetr(settings, dataset_yaml, run_directory):
+def train_rtdetr(settings, dataset_yaml, run_directory, previews=None):
     """Fine-tune RT-DETRv2 and return the best validation checkpoint directory."""
     required_packages = ("transformers", "torchmetrics", "pycocotools")
     missing = [package for package in required_packages if find_spec(package) is None]
@@ -426,6 +426,8 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
                 "learning_rate": learning_rate,
                 "epoch_seconds": perf_counter() - started_at,
             }
+            if previews is not None:
+                previews.save(epoch)
             history.append(row)
             writer.writerow(row)
             log.flush()

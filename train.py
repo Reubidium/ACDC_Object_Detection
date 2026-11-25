@@ -14,12 +14,19 @@ def run_training(settings, dataset_yaml, run_directory):
     if batch_size < 1 or effective_batch_size < batch_size or effective_batch_size % batch_size:
         raise ValueError("effective_batch_size must be a positive multiple of batch_size.")
 
+    previews = None
     if settings.get("use_onerestore"):
         from restored_training_data import prepare_training_data
-        dataset_yaml = prepare_training_data(dataset_yaml, settings)
+        from image_adjustment_previews import RestorationPreviews
+        original_yaml = dataset_yaml
+        dataset_yaml = prepare_training_data(original_yaml, settings)
+        interval = settings.get("onerestore_preview_every", 5)
+        if interval:
+            previews = RestorationPreviews(original_yaml, dataset_yaml, run_directory, interval)
+            previews.save(0)
 
     if model_type in {"yolo", "ia_yolo"}:
-        return train_yolo(settings, dataset_yaml, run_directory)
+        return train_yolo(settings, dataset_yaml, run_directory, previews)
     if model_type == "rtdetr":
-        return train_rtdetr(settings, dataset_yaml, run_directory)
+        return train_rtdetr(settings, dataset_yaml, run_directory, previews)
     raise ValueError(f"Unknown model type: {model_type!r}")

@@ -106,7 +106,7 @@ def create_yolo_training_arguments(settings, dataset_yaml, run_directory, device
     return arguments
 
 
-def train_yolo(settings, dataset_yaml, run_directory):
+def train_yolo(settings, dataset_yaml, run_directory, previews=None):
     """Fine-tune plain YOLO or YOLO with the learned image adjustment module."""
 
     device = select_training_device(settings["device"])
@@ -122,5 +122,7 @@ def train_yolo(settings, dataset_yaml, run_directory):
             TrainingPreviews(every=preview_every, show=False).attach(model)
 
     print(f"Training device: {device}")
+    if previews is not None:
+        model.add_callback("on_train_epoch_end", previews.epoch_end)
     model.train(**arguments)
     return Path(model.trainer.best).resolve()

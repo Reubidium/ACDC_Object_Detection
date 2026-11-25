@@ -127,6 +127,8 @@ This packages the model once as `pretrained_weights/onerestore.pt`. Set `use_one
 
 Use `plain_yolo_restored_augmented` for the combined strategy. Restored runs use the configured loader workers and dataset cache settings.
 
+Preview intervals are measured in epochs. `preview_every` controls IA-YOLO previews and `onerestore_preview_every` controls OneRestore previews. Both default to 5. Set either to 0 to disable that preview, or override it for an individual experiment. Enabled previews also run before training and after epoch 1.
+
 ### Experiment status
 
 | Training pipeline | Strategy | YOLO12m | IA-YOLO12m | RT-DETRv2 |
