@@ -230,6 +230,8 @@ python evaluate.py "runs/plain_yolo_baseline/<timestamp>"
 
 Repeat for each run you want to compare. The evaluator writes `evaluation/average_precision.csv` inside each run folder, with overall, per-class, and per-weather scores.
 
+After saving AP, evaluation warms up on up to ten test frames and benchmarks every test image individually. Timing starts with decoded RGB pixels in memory and ends with CPU boxes, labels and scores, including restoration when enabled. The evaluation folder contains `latency_per_image.csv` and `latency.csv` (mean, median and 95th percentile in milliseconds). The comparison plot pairs mean latency with overall held-out mAP50–90.
+
 ### Generate comparison figures
 
 In `configs/comparisons.json`, map each display label to the corresponding evaluated run folder. Use the actual timestamp for each experiment:

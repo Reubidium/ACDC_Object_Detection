@@ -80,6 +80,9 @@ class RTDetrDataset:
         with Image.open(image_path) as source:
             image = source.convert("RGB")
 
+        return self.prepare_frame(image)
+
+    def prepare_frame(self, image):
         if self.restore is not None:
             image = self.restore(image)
         width, height = image.size

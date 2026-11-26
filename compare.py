@@ -33,6 +33,7 @@ class Run:
     scores: dict[tuple[str, str], float | None]
     test_images: int | None
     logs: dict[str, TrainingLog]
+    latency: dict[str, str] | None = None
 
 
 def read_run_directories(config_path):
@@ -135,7 +136,9 @@ def load_run(label, directory):
         log = read_training_log(folder)
         if log is not None:
             logs[stage] = log
-    return Run(label, directory, evaluation_path, scores, test_images, logs)
+    path = evaluation_path.parent / "latency.csv"
+    latency = read_csv(path)[0] if path.is_file() else None
+    return Run(label, directory, evaluation_path, scores, test_images, logs, latency)
 
 
 def ap_percent(score):
@@ -148,18 +151,34 @@ def write_detection_table(runs, output_directory):
     groups = [("overall", "all")] + [("weather", weather) for weather in WEATHERS]
     headers = ["Run", "Test images", "Overall mAP50–90 (%)"]
     headers.extend(f"{weather.title()} mAP50–90 (%)" for weather in WEATHERS)
+    headers.extend(["Mean latency (ms/image)", "Median latency (ms/image)", "P95 latency (ms/image)"])
     with path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(headers)
         for run in runs:
             row = [run.label, run.test_images]
             row.extend(ap_percent(run.scores.get(group)) for group in groups)
+            row.extend((run.latency or {}).get(key, "") for key in ("mean_ms", "median_ms", "p95_ms"))
             writer.writerow(row)
             score = row[2]
             print(f"  {run.label}: {score + '%' if score else 'overall test score unavailable'}")
     image_counts = {run.test_images for run in runs if run.test_images is not None}
     if len(image_counts) > 1:
         print("Warning: the evaluations report different numbers of test images.")
+
+
+def plot_accuracy_latency(plt, runs, colors, directory):
+    measured = [run for run in runs if run.latency and run.scores.get(("overall", "all")) is not None]
+    if not measured:
+        return
+    fig, ax = plt.subplots(layout="constrained")
+    for run in measured:
+        ax.scatter(float(run.latency["mean_ms"]), 100 * run.scores[("overall", "all")],
+                   color=colors[run.label], label=run.label)
+    ax.set(xlabel="Mean end-to-end latency (ms/image)", ylabel="Held-out mAP50–90 (%)")
+    ax.legend()
+    fig.savefig(directory / "accuracy_latency.png", dpi=160)
+    plt.close(fig)
 
 
 def plot_class_ap(plt, runs, colors, output_directory):
@@ -296,6 +315,7 @@ def main(argv=None):
     print("Held-out ACDC mAP50–90")
     write_detection_table(runs, output_directory)
     plot_class_ap(plt, runs, colors, output_directory)
+    plot_accuracy_latency(plt, runs, colors, output_directory)
 
     stages = ["ACDC"]
     if any("BDD100K" in run.logs for run in runs):
