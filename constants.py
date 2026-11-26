@@ -9,7 +9,6 @@ CLASS_NAME_TO_ID = {
     for class_id, class_name in enumerate(ACDC_CLASSES)
     }
 ACDC_YAML = {
-    "path": str(YOLO_DATASET_PATH_ACDC.resolve()),
     "train": "images/train",
     "val": "images/val",
     "test": "images/test",
@@ -20,7 +19,6 @@ ACDC_YAML = {
 BDD100K_ROOT = Path("./data/BDD100k")
 YOLO_DATASET_PATH_BDD100K = Path("./data/BDD100K_YOLO")
 BDD100K_YAML = {
-    "path": str(YOLO_DATASET_PATH_BDD100K.resolve()),
     "train": "images/train",
     "val": "images/val",
     "nc": len(ACDC_CLASSES),
