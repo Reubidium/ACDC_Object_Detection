@@ -129,15 +129,17 @@ def print_training_configuration(configuration, run_directory, class_count):
     )
 
 
-def train(run_directory, configuration):
+def train(run_directory, configuration, resume_from=None):
     """Train on one dataset and record the best validation checkpoint."""
-    save_run_configuration(run_directory, configuration)
+    if resume_from is None:
+        save_run_configuration(run_directory, configuration)
     print_training_configuration(configuration, run_directory, len(ACDC_CLASSES))
 
     checkpoint = run_training(
         settings=configuration["settings"],
         dataset_yaml=Path(configuration["dataset_yaml"]),
         run_directory=run_directory,
+        resume_from=resume_from,
     )
     checkpoint_path = (run_directory / checkpoint).resolve()
     if not checkpoint_path.exists():
@@ -149,10 +151,46 @@ def train(run_directory, configuration):
     return checkpoint_path
 
 
+def configure_acdc(settings):
+    settings["image_size"] = settings["ACDC_image_size"]
+    settings["batch_size"] = settings["ACDC_batch_size"]
+    settings["epochs"] = settings["ACDC_epochs"]
+    settings["patience"] = settings["ACDC_patience"]
+    settings["learning_rate"] = settings.get("ACDC_learning_rate", 0.0001)
+    settings["cache"] = settings.get("ACDC_cache", False)
+
+
+def resume_stage(path):
+    checkpoint = (PROJECT_ROOT / Path(path.replace("\\", "/"))).resolve()
+    stage = checkpoint.parent.parent
+    if checkpoint.name != "last.pt" or checkpoint.parent.name != "weights" or not checkpoint.is_file():
+        raise ValueError(f"Expected an existing weights/last.pt from the interrupted stage: {checkpoint}")
+    with (stage / "configuration.json").open(encoding="utf-8") as file:
+        config = json.load(file)
+    settings = config["settings"]
+    if settings["model"] not in {"yolo", "ia_yolo"}:
+        raise ValueError("Only YOLO and IA-YOLO checkpoints support resume.")
+    if config.get("best_checkpoint"):
+        raise ValueError(f"{stage} is already marked complete.")
+    bdd_stage = config["dataset"] == "BDD100K"
+    if bdd_stage and (stage.parent / "configuration.json").exists():
+        raise ValueError("The ACDC stage already exists. Resume its weights/last.pt instead.")
+    config["dataset_yaml"] = str(PROJECT_ROOT / config["dataset_yaml"].replace("\\", "/"))
+    best = train(stage, config, resume_from=checkpoint)
+    if bdd_stage:
+        settings = settings.copy()
+        configure_acdc(settings)
+        settings["checkpoint"] = str(best)
+        acdc_config = dict(config, dataset="ACDC", dataset_yaml=str(YOLO_DATASET_PATH_ACDC / "ACDC.yaml"),
+                           settings=settings)
+        del acdc_config["best_checkpoint"]
+        train(stage.parent, acdc_config)
+
+
 def main(argv=None):
     """Train the selected experiments in command-line order."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("experiments", nargs="*", help="Names from configs/experiments.json.")
+    parser.add_argument("experiments", nargs="*", help="Optional interrupted weights/last.pt first, followed by fresh experiment names.")
     parser.add_argument("--all", action="store_true", help="Train every configured experiment.")
     parser.add_argument("--config", type=Path, default=CONFIG_PATH, help="Experiment configuration file")
     args = parser.parse_args(argv)
@@ -171,6 +209,7 @@ def main(argv=None):
         print(f"\nAvailable experiments: {available}")
         return
 
+    resume_path = args.experiments.pop(0) if args.experiments and args.experiments[0].lower().endswith(".pt") else None
     selected_names = list(experiments) if args.all else args.experiments
     unknown_names = [name for name in selected_names if name not in experiments]
     if unknown_names:
@@ -194,20 +233,21 @@ def main(argv=None):
                 parser.error(f"{key} must be a nonnegative integer for {experiment_name}.")
         selected_settings.append((experiment_name, settings))
 
-    required_datasets = [acdc_dataset_yaml]
+    required_datasets = [acdc_dataset_yaml] if selected_settings else []
     if any(not settings["ACDC_dataset_only"] for _, settings in selected_settings):
         required_datasets.append(bdd_dataset_yaml)
     for dataset_yaml in required_datasets:
         if not dataset_yaml.is_file():
             parser.error(f"Dataset config not found at {dataset_yaml}. Run python -m scripts.preprocess first.")
 
+    if resume_path:
+        try:
+            resume_stage(resume_path)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+
     for experiment_name, settings in selected_settings:
-        settings["image_size"] = settings["ACDC_image_size"]
-        settings["batch_size"] = settings["ACDC_batch_size"]
-        settings["epochs"] = settings["ACDC_epochs"]
-        settings["patience"] = settings["ACDC_patience"]
-        settings["learning_rate"] = settings.get("ACDC_learning_rate", 0.0001)
-        settings["cache"] = settings.get("ACDC_cache", False)
+        configure_acdc(settings)
         run_directory, created_at = create_run_directory(experiment_name)
         acdc_configuration = {
             "experiment": experiment_name,

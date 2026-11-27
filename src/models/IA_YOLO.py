@@ -10,12 +10,16 @@ from ultralytics.models.yolo.detect import DetectionTrainer
 from src.models.image_adaptive_neural_network import ImageAdaptiveCNN
 
 
-def load_yolo_detector(checkpoint):
+def legacy_yolo_modules():
     """Support checkpoints pickled before the project moved into src/."""
-    with temporary_modules({
+    return temporary_modules({
         "IA_YOLO": "src.models.IA_YOLO",
         "image_adaptive_neural_network": "src.models.image_adaptive_neural_network",
-    }):
+    })
+
+
+def load_yolo_detector(checkpoint):
+    with legacy_yolo_modules():
         return YOLO(str(checkpoint), task="detect")
 
 

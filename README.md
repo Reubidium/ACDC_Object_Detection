@@ -208,6 +208,14 @@ python -m scripts.run --all
 python -m scripts.run plain_yolo_baseline plain_yolo_augmented
 ```
 
+To resume only an interrupted YOLO or IA-YOLO experiment, pass its project-relative checkpoint path:
+
+```powershell
+python -m scripts.run "runs/ia_yolo_baseline/<timestamp>/bdd100k_pretraining/weights/last.pt"
+```
+
+The checkpoint identifies the experiment and stage. A BDD100K resume continues through ACDC fine-tuning. To queue additional fresh experiments, append any configured experiment names after the checkpoint in the order you want them to run. You can also pass experiment names alone as before. NOTE: Resuming training from incomplete sessions only works on the YOLO and IA-YOLO runs. It will not work for the RT-DETR runs.
+
 Settings in `configs/experiments.json` apply to all models unless an experiment overrides them. The best BDD100K checkpoint initializes ACDC fine-tuning. Validation mAP50–95 selects the best checkpoint for each stage.
 
 | Setting | BDD100K | ACDC |

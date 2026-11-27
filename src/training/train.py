@@ -4,7 +4,7 @@ from pathlib import Path
 from src.training.train_YOLO import train_yolo
 from src.training.train_ViT import train_rtdetr
 
-def run_training(settings, dataset_yaml, run_directory):
+def run_training(settings, dataset_yaml, run_directory, resume_from=None):
     """Train one experiment selected by run.py."""
     dataset_yaml = Path(dataset_yaml).resolve()
     run_directory = Path(run_directory).resolve()
@@ -23,10 +23,11 @@ def run_training(settings, dataset_yaml, run_directory):
         interval = settings.get("onerestore_preview_every", 5)
         if interval:
             previews = RestorationPreviews(original_yaml, dataset_yaml, run_directory, interval)
-            previews.save(0)
+            if resume_from is None:
+                previews.save(0)
 
     if model_type in {"yolo", "ia_yolo"}:
-        return train_yolo(settings, dataset_yaml, run_directory, previews)
+        return train_yolo(settings, dataset_yaml, run_directory, previews, resume_from)
     if model_type == "rtdetr":
         return train_rtdetr(settings, dataset_yaml, run_directory, previews)
     raise ValueError(f"Unknown model type: {model_type!r}")
