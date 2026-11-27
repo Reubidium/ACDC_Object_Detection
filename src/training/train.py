@@ -1,8 +1,8 @@
 """Dispatch a configured training experiment to its model trainer."""
 
 from pathlib import Path
-from train_YOLO import train_yolo
-from train_ViT import train_rtdetr
+from src.training.train_YOLO import train_yolo
+from src.training.train_ViT import train_rtdetr
 
 def run_training(settings, dataset_yaml, run_directory):
     """Train one experiment selected by run.py."""
@@ -16,8 +16,8 @@ def run_training(settings, dataset_yaml, run_directory):
 
     previews = None
     if settings.get("use_onerestore"):
-        from restored_training_data import prepare_training_data
-        from image_adjustment_previews import RestorationPreviews
+        from src.datasets.restored_training_data import prepare_training_data
+        from src.training.image_adjustment_previews import RestorationPreviews
         original_yaml = dataset_yaml
         dataset_yaml = prepare_training_data(original_yaml, settings)
         interval = settings.get("onerestore_preview_every", 5)

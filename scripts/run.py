@@ -1,16 +1,20 @@
 """Train selected experiments on BDD100K and fine-tune on ACDC."""
 
+from pathlib import Path
+import sys
+
+# Allow both direct script execution and python -m scripts.<command>.
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import argparse
 from datetime import datetime
 import json
 import os
-from pathlib import Path
-from utils import load_config
-from constants import ACDC_CLASSES, YOLO_DATASET_PATH_ACDC, YOLO_DATASET_PATH_BDD100K
-from train import run_training
+from src.utils import PROJECT_ROOT, load_config
+from src.constants import ACDC_CLASSES, YOLO_DATASET_PATH_ACDC, YOLO_DATASET_PATH_BDD100K
+from src.training.train import run_training
 
-
-PROJECT_ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = PROJECT_ROOT / "configs" / "experiments.json"
 RUNS_ROOT = PROJECT_ROOT / "runs"
 
@@ -172,12 +176,14 @@ def main(argv=None):
     if unknown_names:
         parser.error(f"Unknown experiment(s): {', '.join(unknown_names)}. Available: {available}")
 
-    acdc_dataset_yaml = PROJECT_ROOT / YOLO_DATASET_PATH_ACDC / "ACDC.yaml"
-    bdd_dataset_yaml = PROJECT_ROOT / YOLO_DATASET_PATH_BDD100K / "BDD100K.yaml"
+    acdc_dataset_yaml = YOLO_DATASET_PATH_ACDC / "ACDC.yaml"
+    bdd_dataset_yaml = YOLO_DATASET_PATH_BDD100K / "BDD100K.yaml"
     selected_settings = []
     for experiment_name in selected_names:
         settings = shared.copy()
         settings.update(experiments[experiment_name])
+        if settings["model"] in {"yolo", "ia_yolo"}:
+            settings["checkpoint"] = str(PROJECT_ROOT / settings["checkpoint"])
         if not isinstance(settings.setdefault("ACDC_dataset_only", False), bool):
             parser.error(f"ACDC_dataset_only must be true or false for {experiment_name}.")
         if not isinstance(settings.get("use_onerestore", False), bool):
@@ -193,7 +199,7 @@ def main(argv=None):
         required_datasets.append(bdd_dataset_yaml)
     for dataset_yaml in required_datasets:
         if not dataset_yaml.is_file():
-            parser.error(f"Dataset config not found at {dataset_yaml}. Run preprocess.py first.")
+            parser.error(f"Dataset config not found at {dataset_yaml}. Run python -m scripts.preprocess first.")
 
     for experiment_name, settings in selected_settings:
         settings["image_size"] = settings["ACDC_image_size"]

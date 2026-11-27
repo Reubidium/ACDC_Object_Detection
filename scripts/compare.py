@@ -1,5 +1,12 @@
 """Compare two or more saved object-detection runs from configs/comparisons.json."""
 
+from pathlib import Path, PureWindowsPath
+import sys
+
+# Allow both direct script execution and python -m scripts.<command>.
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import argparse
 import csv
 from dataclasses import dataclass
@@ -8,10 +15,8 @@ import json
 import math
 import os
 import textwrap
-from pathlib import Path, PureWindowsPath
+from src.utils import PROJECT_ROOT
 
-
-PROJECT_ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = PROJECT_ROOT / "configs" / "comparisons.json"
 COMPARISONS_ROOT = PROJECT_ROOT / "comparisons"
 WEATHERS = ("fog", "night", "rain", "snow")

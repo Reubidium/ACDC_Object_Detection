@@ -2,10 +2,9 @@
 
 import torch
 from pathlib import Path
-from ultralytics import YOLO
 from ultralytics.models.yolo.detect import DetectionTrainer
-from IA_YOLO import IATrainer
-from image_adjustment_previews import TrainingPreviews
+from src.models.IA_YOLO import IATrainer, load_yolo_detector
+from src.training.image_adjustment_previews import TrainingPreviews
 
 # The current Ultralytics framework does not record the training split mAP.
 # The class below adds uses the training images with validation preprocessing to compute a training mAP after each epoch.
@@ -111,7 +110,7 @@ def train_yolo(settings, dataset_yaml, run_directory, previews=None):
 
     device = select_training_device(settings["device"])
     arguments = create_yolo_training_arguments(settings, dataset_yaml, run_directory, device)
-    model = YOLO(settings["checkpoint"], task="detect")
+    model = load_yolo_detector(settings["checkpoint"])
 
     compute_training_map = settings.get("compute_training_map", False)
     arguments["trainer"] = TrainingMapTrainer if compute_training_map else DetectionTrainer

@@ -1,6 +1,6 @@
 """Apply a frozen OneRestore model to each original RGB frame."""
 from functools import partial
-from pathlib import Path
+from src.utils import PROJECT_ROOT
 import math
 
 import cv2
@@ -11,10 +11,10 @@ from torchvision.transforms import functional as TF
 
 
 def checkpoint_path(settings):
-    path = Path(__file__).resolve().parent / settings["onerestore_checkpoint"]
+    path = PROJECT_ROOT / settings["onerestore_checkpoint"]
     # Runs saved before the pretrained model directory was renamed.
     if not path.exists() and settings["onerestore_checkpoint"] == "weights/onerestore.pt":
-        path = Path(__file__).resolve().parent / "pretrained_weights/onerestore.pt"
+        path = PROJECT_ROOT / "pretrained_weights/onerestore.pt"
     if not path.is_file():
         raise FileNotFoundError(f"Missing OneRestore model: {path}. See OneRestore setup in README.md.")
     return path

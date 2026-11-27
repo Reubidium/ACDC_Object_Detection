@@ -41,7 +41,7 @@ class RTDetrDataset:
             if path.is_file() and path.suffix.lower() in {".jpg", ".jpeg", ".png"}
         )
         if not self.image_paths:
-            raise ValueError(f"No exported images found in {image_directory}. Run preprocess.py first.")
+            raise ValueError(f"No exported images found in {image_directory}. Run python -m scripts.preprocess first.")
         self.label_directory = image_directory.parent.parent / "labels" / image_directory.name
         self.processor = processor
         self.image_size = image_size

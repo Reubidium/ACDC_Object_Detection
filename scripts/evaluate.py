@@ -1,9 +1,15 @@
 """Evaluate the best checkpoint from one ACDC run on the held-out test split."""
 
+from pathlib import Path
+import sys
+
+# Allow both direct script execution and python -m scripts.<command>.
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import argparse
 import csv
 import json
-from pathlib import Path
 import math
 from time import perf_counter_ns
 
@@ -15,10 +21,9 @@ import torch
 import yaml
 from torchmetrics.detection import MeanAveragePrecision
 
-from constants import ACDC_CROWD_ANNOTATIONS_FILENAME, ACDC_WEATHERS
+from src.constants import ACDC_CROWD_ANNOTATIONS_FILENAME, ACDC_WEATHERS
+from src.utils import PROJECT_ROOT
 
-
-PROJECT_ROOT = Path(__file__).resolve().parent
 IOU_THRESHOLDS = [threshold / 100 for threshold in range(50, 91, 5)]
 SCORE_THRESHOLD = 0.001
 
@@ -37,14 +42,14 @@ def load_run_configuration(run_directory):
 
     dataset_yaml = resolve_configuration_path(configuration["dataset_yaml"])
     if not dataset_yaml.is_file():
-        raise FileNotFoundError(f"Dataset YAML not found at {dataset_yaml}. Run preprocess.py first.")
+        raise FileNotFoundError(f"Dataset YAML not found at {dataset_yaml}. Run python -m scripts.preprocess first.")
 
     return configuration, checkpoint, dataset_yaml
 
 
 def resolve_configuration_path(path):
     """Resolve a saved path from the project root, preserving legacy absolute paths."""
-    path = Path(path)
+    path = Path(str(path).replace("\\", "/"))
     return path if path.is_absolute() else (PROJECT_ROOT / path).resolve()
 
 
@@ -60,13 +65,13 @@ def load_test_data(dataset_yaml):
 
     image_paths = sorted(image_directory.glob("*.png"))
     if not image_paths:
-        raise ValueError(f"No test PNGs found in {image_directory}. Run preprocess.py first.")
+        raise ValueError(f"No test PNGs found in {image_directory}. Run python -m scripts.preprocess first.")
 
     crowd_path = dataset_yaml.parent / ACDC_CROWD_ANNOTATIONS_FILENAME
     if not crowd_path.is_file():
         raise FileNotFoundError(
             f"Crowd annotations not found at {crowd_path}. "
-            "Rerun python preprocess.py --dataset acdc to generate them."
+            "Rerun python -m scripts.preprocess --dataset acdc to generate them."
         )
     crowd_annotations = json.loads(crowd_path.read_text(encoding="utf-8"))
     if crowd_annotations.keys() - {path.name for path in image_paths}:
@@ -117,10 +122,10 @@ def load_test_data(dataset_yaml):
 
 
 def make_yolo_predictor(checkpoint, image_size, device, class_names):
-    from ultralytics import YOLO
+    from src.models.IA_YOLO import load_yolo_detector
     from ultralytics.utils import nms, ops
 
-    yolo = YOLO(str(checkpoint), task="detect")
+    yolo = load_yolo_detector(checkpoint)
     if yolo.names != dict(enumerate(class_names)):
         raise ValueError("The saved YOLO class order does not match the dataset YAML.")
     model = yolo.model.to(device).float().eval().fuse(verbose=False)
@@ -155,7 +160,7 @@ def make_rtdetr_predictor(checkpoint, image_paths, image_size, device, class_nam
     """Predict on the held-out images and return boxes in original image pixels."""
     from transformers import RTDetrImageProcessor, RTDetrV2ForObjectDetection
 
-    from train_ViT import RTDetrDataset, clip_rtdetr_detections
+    from src.training.train_ViT import RTDetrDataset, clip_rtdetr_detections
 
     processor = RTDetrImageProcessor.from_pretrained(checkpoint, local_files_only=True)
     model = RTDetrV2ForObjectDetection.from_pretrained(checkpoint, local_files_only=True)
@@ -272,7 +277,7 @@ def evaluate_run(run_directory, requested_device):
     else:
         raise ValueError(f"Unsupported model type: {model_type}")
 
-    from onerestore import load_restorer
+    from src.models.onerestore import load_restorer
     restore = load_restorer(settings, device)
 
     @torch.inference_mode()

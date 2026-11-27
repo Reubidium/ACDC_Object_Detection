@@ -120,7 +120,7 @@ git clone https://github.com/gy65896/OneRestore.git OneRestore/
 4. In the same environment and directory, run:
 
    ```sh
-   python prepare_onerestore.py OneRestore
+   python -m scripts.prepare_onerestore OneRestore
    ```
 
 This packages the model once as `pretrained_weights/onerestore.pt`. Set `use_onerestore` in the selected experiment JSON file’s `shared` section for the default, or override it inside an individual experiment. The default is false.
@@ -153,20 +153,20 @@ data/
     ACDC/                            Original ACDC images and detection labels
     BDD100K_YOLO/                    Exported BDD100K train and validation splits
     ACDC_YOLO/                       Exported ACDC splits and test crowd annotations
-BDD100k_dataset.py                   BDD100K annotation reader and class mapping
-acdc_dataset.py                      ACDC annotation reader
-constants.py                         Dataset paths and shared class definitions
-preprocess.py                        Split preparation and YOLO-format export
-run.py                               Experiment selection and two-stage training
-train.py                             Dispatch to the selected detector trainer
-train_YOLO.py                        Plain YOLO and IA-YOLO training
-IA_YOLO.py                           IA-YOLO model and trainer
-image_adaptive_neural_network.py     Learned image adjustments
-image_adjustment_previews.py         Adjustment previews and filter settings
-train_ViT.py                         RT-DETRv2 training and validation
-evaluate.py                          Held-out ACDC evaluation for one checkpoint
-compare.py                           Cross-run tables and figures
-IA_YOLO12_Pilot.ipynb                Initial IA-YOLO pilot notebook
+src/datasets/BDD100k_dataset.py             BDD100K annotation reader and class mapping
+src/datasets/acdc_dataset.py                ACDC annotation reader
+src/constants.py                            Dataset paths and shared class definitions
+scripts/preprocess.py                       Split preparation and YOLO-format export
+scripts/run.py                              Experiment selection and two-stage training
+src/training/train.py                       Dispatch to the selected detector trainer
+src/training/train_YOLO.py                  Plain YOLO and IA-YOLO training
+src/models/IA_YOLO.py                       IA-YOLO model and trainer
+src/models/image_adaptive_neural_network.py Learned image adjustments
+src/training/image_adjustment_previews.py   Adjustment previews and filter settings
+src/training/train_ViT.py                   RT-DETRv2 training and validation
+scripts/evaluate.py                         Held-out ACDC evaluation for one checkpoint
+scripts/compare.py                          Cross-run tables and figures
+notebooks/IA_YOLO12_Pilot.ipynb      Initial IA-YOLO pilot notebook
 requirements.txt                     Detector dependencies
 requirements_onerestore_prep.txt          Additional dependencies for packaging OneRestore
 runs/                                Generated checkpoints, logs, and evaluations
@@ -186,12 +186,14 @@ python -m pip install -r requirements.txt
 
 ## Training
 
+Run these commands from the repository root. From inside `scripts/`, you can also use `python run.py --all` or pass individual experiment names.
+
 ### Prepare the datasets
 
 Place the extracted ACDC `rgb_anon/` and `gt_detection/` folders under `data/ACDC/`. For BDD100K, place the detection images under `data/BDD100k/images/train/` and `images/val/`, and place `bdd100k_labels_images_train.json` and `bdd100k_labels_images_val.json` under `data/BDD100k/labels/`. Run the exporter from the project directory:
 
 ```powershell
-python preprocess.py
+python -m scripts.preprocess
 ```
 
 ### Run the experiments
@@ -199,11 +201,11 @@ python preprocess.py
 Train all six configurations, or pass experiment names to run a subset:
 
 ```powershell
-python run.py --all
+python -m scripts.run --all
 ```
 
 ```powershell
-python run.py plain_yolo_baseline plain_yolo_augmented
+python -m scripts.run plain_yolo_baseline plain_yolo_augmented
 ```
 
 Settings in `configs/experiments.json` apply to all models unless an experiment overrides them. The best BDD100K checkpoint initializes ACDC fine-tuning. Validation mAP50–95 selects the best checkpoint for each stage.
@@ -225,7 +227,7 @@ All six configurations use AdamW, an initial configured learning rate of 0.0001,
 Each experiment creates a timestamped folder under `runs/<experiment>/`. The top-level folder contains the ACDC run and its `configuration.json`. The `bdd100k_pretraining/` subfolder contains the first training stage. To evaluate the selected ACDC checkpoint, replace the timestamp placeholder with the folder created by your run:
 
 ```powershell
-python evaluate.py "runs/plain_yolo_baseline/<timestamp>"
+python -m scripts.evaluate "runs/plain_yolo_baseline/<timestamp>"
 ```
 
 Repeat for each run you want to compare. The evaluator writes `evaluation/average_precision.csv` inside each run folder, with overall, per-class, and per-weather scores.
@@ -246,7 +248,7 @@ In `configs/comparisons.json`, map each display label to the corresponding evalu
 ```
 
 ```powershell
-python compare.py
+python -m scripts.compare
 ```
 
 The timestamped output under `comparisons/` includes `final_detection_performance.csv`, a per-class AP figure, per-stage loss and mAP curves, and a manifest identifying the input runs. Training-mAP figures appear only for stages with recorded values.

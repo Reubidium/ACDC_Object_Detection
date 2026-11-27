@@ -1,9 +1,15 @@
 """Package official pretrained OneRestore weights once for detector experiments."""
-import argparse
-import os
 from pathlib import Path
 import sys
+
+# Allow both direct script execution and python -m scripts.<command>.
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import argparse
+import os
 import torch
+from src.utils import PROJECT_ROOT
 
 
 class FrameRestoration(torch.nn.Module):
@@ -22,7 +28,7 @@ class FrameRestoration(torch.nn.Module):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path, help="Official OneRestore checkout with its ckpts and embeddings")
-    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parent / "pretrained_weights/onerestore.pt")
+    parser.add_argument("--output", type=Path, default=PROJECT_ROOT / "pretrained_weights/onerestore.pt")
     args = parser.parse_args()
     output = args.output.resolve()
     checkout = args.checkout.resolve()

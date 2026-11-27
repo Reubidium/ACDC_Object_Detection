@@ -8,8 +8,8 @@ import tempfile
 from PIL import Image
 import yaml
 
-from onerestore import checkpoint_path, load_restorer
-from train_YOLO import select_training_device
+from src.models.onerestore import checkpoint_path, load_restorer
+from src.training.train_YOLO import select_training_device
 
 
 def prepare_training_data(dataset_yaml, settings):
