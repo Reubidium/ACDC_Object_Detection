@@ -7,6 +7,7 @@ from datetime import datetime
 import json
 import math
 import os
+import textwrap
 from pathlib import Path, PureWindowsPath
 
 
@@ -34,6 +35,7 @@ class Run:
     test_images: int | None
     logs: dict[str, TrainingLog]
     latency: dict[str, str] | None = None
+    includes_bdd100k: bool = False
 
 
 def read_run_directories(config_path):
@@ -138,7 +140,11 @@ def load_run(label, directory):
             logs[stage] = log
     path = evaluation_path.parent / "latency.csv"
     latency = read_csv(path)[0] if path.is_file() else None
-    return Run(label, directory, evaluation_path, scores, test_images, logs, latency)
+    configuration_path = directory / "configuration.json"
+    settings = json.loads(configuration_path.read_text(encoding="utf-8-sig")).get("settings", {}) if configuration_path.is_file() else {}
+    acdc_only = settings.get("ACDC_dataset_only")
+    includes_bdd100k = not acdc_only if isinstance(acdc_only, bool) else "BDD100K" in logs
+    return Run(label, directory, evaluation_path, scores, test_images, logs, latency, includes_bdd100k)
 
 
 def ap_percent(score):
@@ -177,25 +183,50 @@ def plot_accuracy_latency(plt, runs, colors, directory):
                    color=colors[run.label], label=run.label)
     ax.set(xlabel="Mean end-to-end latency (ms/image)", ylabel="Held-out mAP50–90 (%)")
     ax.legend()
-    fig.savefig(directory / "accuracy_latency.png", dpi=160)
+    fig.savefig(directory / "accuracy_latency.png", dpi=160, bbox_inches="tight")
     plt.close(fig)
 
 
-def plot_class_ap(plt, runs, colors, output_directory):
-    """Group by class with one bar per run."""
-    class_names = {}
-    for run in runs:
-        for group, name in run.scores:
-            if group == "class":
-                class_names[name] = None
+def plot_overall_map(plt, runs, colors, output_directory):
+    runs = sorted(runs, key=lambda run: run.scores.get(("overall", "all"))
+                  if run.scores.get(("overall", "all")) is not None else math.inf)
+    fig, ax = plt.subplots(figsize=(max(7, 1.65 * len(runs)), 6), layout="constrained")
+    scores = [run.scores.get(("overall", "all")) for run in runs]
+    peak = max((100 * score for score in scores if score is not None), default=0)
+    ax.set_ylim(0, max(10, peak * 1.18))
+    ax.set_xlim(-0.5, len(runs) - 0.5)
+    ax.set(title="Held-out ACDC overall mAP50–90", ylabel="mAP (%)", xticks=[])
+    ax.grid(axis="y", alpha=0.25)
+    ax.set_axisbelow(True)
+    for index, (run, score) in enumerate(zip(runs, scores)):
+        label = textwrap.fill(run.label, width=16)
+        if score is None:
+            ax.annotate(f"{label}\nUnavailable", (index, 0), xytext=(0, 4),
+                        textcoords="offset points", ha="center", va="bottom", fontsize=9)
+            continue
+        height = 100 * score
+        red, green, blue = colors[run.label][:3]
+        ink = "black" if 0.299 * red + 0.587 * green + 0.114 * blue > 0.5 else "white"
+        bars = ax.bar(index, height, width=0.92, color=colors[run.label])
+        if height >= ax.get_ylim()[1] * 0.16:
+            ax.text(index, height / 2, label, ha="center", va="center", fontsize=9, color=ink)
+            caption = f"{height:.2f}%"
+        else:
+            caption = f"{height:.2f}%\n{label}"
+        ax.bar_label(bars, labels=[caption], padding=4)
+    fig.savefig(output_directory / "overall_map50_90.png", dpi=160, bbox_inches="tight")
+    plt.close(fig)
 
+
+def plot_grouped_scores(plt, runs, colors, output_directory, group, names, title, ylabel, filename):
+    """Plot each run at the same offset within every score group."""
     fig, ax = plt.subplots(figsize=(11, 5), layout="constrained")
     width = 0.8 / len(runs)
     for index, run in enumerate(runs):
         offset = (index - (len(runs) - 1) / 2) * width
         positions, heights = [], []
-        for class_index, name in enumerate(class_names):
-            value = run.scores.get(("class", name))
+        for class_index, name in enumerate(names):
+            value = run.scores.get((group, name))
             if value is not None:
                 positions.append(class_index + offset)
                 heights.append(100 * value)
@@ -203,17 +234,17 @@ def plot_class_ap(plt, runs, colors, output_directory):
             ax.bar(positions, heights, width, label=run.label, color=colors[run.label])
         else:
             ax.bar([], [], width, label=f"{run.label} (unavailable)", color=colors[run.label])
-    if not class_names:
-        ax.text(0.5, 0.5, "Per-class AP unavailable. Run evaluate.py for these runs.",
+    if not any(run.scores.get((group, name)) is not None for run in runs for name in names):
+        ax.text(0.5, 0.5, "Scores unavailable. Run evaluate.py for these runs.",
                 transform=ax.transAxes, ha="center")
-    ax.set_xticks(range(len(class_names)), class_names, rotation=25, ha="right")
-    ax.set_title("Held-out ACDC per-class AP50–90")
-    ax.set_ylabel("AP (%)")
+    ax.set_xticks(range(len(names)), names, rotation=25, ha="right")
+    ax.set_title(title)
+    ax.set_ylabel(ylabel)
     ax.set_ylim(0, 100)
     ax.grid(axis="y", alpha=0.25)
     ax.set_axisbelow(True)
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncols=min(3, len(runs)))
-    fig.savefig(output_directory / "per_class_ap50_90.png", dpi=160)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncols=min(2, len(runs)))
+    fig.savefig(output_directory / filename, dpi=160, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -227,44 +258,28 @@ def plot_history(plt, runs, colors, stage, metric, title, output_directory):
         return
 
     is_loss = metric.endswith("_loss")
-    groups = {"All runs": runs}
-    if is_loss:
-        # The two trainers log different loss objectives and scales.
-        groups = {}
-        for run in runs:
-            log = run.logs.get(stage)
-            trainer = log.trainer if log else "No epoch log"
-            groups.setdefault(trainer, []).append(run)
-
-    fig, axes = plt.subplots(len(groups), 1, squeeze=False,
-                             figsize=(9, 4 * len(groups)), layout="constrained")
-    fig.suptitle(f"{stage} {title}")
-    for ax, (group, group_runs) in zip(axes[:, 0], groups.items(), strict=True):
-        has_data = False
-        for run in group_runs:
-            log = run.logs.get(stage)
-            values = log.metrics[metric] if log else []
-            if any(math.isfinite(value) for value in values):
-                has_data = True
-                scale = 1 if is_loss else 100
-                ax.plot(log.epochs, [value * scale for value in values],
-                        color=colors[run.label], label=run.label, marker=".", markersize=3)
-            else:
-                ax.plot([], [], color=colors[run.label], label=f"{run.label} (not logged)")
-        if not has_data:
-            ax.text(0.5, 0.5, "No values logged for this metric",
-                    transform=ax.transAxes, ha="center")
-        if is_loss:
-            ax.set_title(group)
-        if group == "YOLO":
-            ax.set_ylabel("Box + class + DFL loss")
+    fig, ax = plt.subplots(figsize=(9, 5), layout="constrained")
+    ax.set_title(f"{stage} {title}")
+    has_data = False
+    for run in runs:
+        log = run.logs.get(stage)
+        values = log.metrics[metric] if log else []
+        if any(math.isfinite(value) for value in values):
+            has_data = True
+            scale = 1 if is_loss else 100
+            ax.plot(log.epochs, [value * scale for value in values],
+                    color=colors[run.label], label=run.label, marker=".", markersize=3)
         else:
-            ax.set_ylabel("Loss" if is_loss else "mAP50–95 (%)")
-        ax.set_xlabel("Epoch")
-        ax.xaxis.get_major_locator().set_params(integer=True, min_n_ticks=1)
-        ax.grid(alpha=0.25)
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=min(3, len(group_runs)))
-    fig.savefig(output_directory / f"{stage.lower()}_{metric}.png", dpi=160)
+            ax.plot([], [], color=colors[run.label], label=f"{run.label} (not logged)")
+    if not has_data:
+        ax.text(0.5, 0.5, "No values logged for this metric",
+                transform=ax.transAxes, ha="center")
+    ax.set_ylabel("Loss" if is_loss else "mAP50–95 (%)")
+    ax.set_xlabel("Epoch")
+    ax.xaxis.get_major_locator().set_params(integer=True, min_n_ticks=1)
+    ax.grid(alpha=0.25)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=min(2, len(runs)))
+    fig.savefig(output_directory / f"{stage.lower()}_{metric}.png", dpi=160, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -314,20 +329,31 @@ def main(argv=None):
 
     print("Held-out ACDC mAP50–90")
     write_detection_table(runs, output_directory)
-    plot_class_ap(plt, runs, colors, output_directory)
+    classes = list(dict.fromkeys(name for run in runs for group, name in run.scores if group == "class"))
+    with (output_directory / "per_class_ap50_90.csv").open("w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["Run", *(f"{name} AP50–90 (%)" for name in classes)])
+        for run in runs:
+            writer.writerow([run.label, *(ap_percent(run.scores.get(("class", name))) for name in classes)])
+
+    plot_grouped_scores(plt, runs, colors, output_directory, "class", classes,
+                        "Held-out ACDC per-class AP50–90", "AP (%)", "per_class_ap50_90.png")
+    plot_overall_map(plt, runs, colors, output_directory)
+    plot_grouped_scores(plt, runs, colors, output_directory, "weather", WEATHERS,
+                        "Held-out ACDC mAP50–90 by weather", "mAP (%)", "per_weather_map50_90.png")
     plot_accuracy_latency(plt, runs, colors, output_directory)
 
-    stages = ["ACDC"]
-    if any("BDD100K" in run.logs for run in runs):
-        stages.append("BDD100K")
-    for stage in stages:
+    stage_runs = {"ACDC": runs, "BDD100K": [run for run in runs if run.includes_bdd100k]}
+    for stage, selected_runs in stage_runs.items():
+        if not selected_runs:
+            continue
         for metric, title in (
             ("training_map50_95", "training mAP50–95"),
             ("training_loss", "training loss"),
             ("validation_map50_95", "validation mAP50–95"),
             ("validation_loss", "validation loss"),
         ):
-            plot_history(plt, runs, colors, stage, metric, title, output_directory)
+            plot_history(plt, selected_runs, colors, stage, metric, title, output_directory)
 
     write_manifest(output_directory, config_path, timestamp, runs)
     print(f"Comparison saved to {output_directory}")
