@@ -3,10 +3,24 @@ Trains YOLO jointly with an image adjustment module.
 """
 
 import torch
-from ultralytics.nn.tasks import DetectionModel
+from ultralytics import YOLO
+from ultralytics.nn.tasks import DetectionModel, temporary_modules
 from ultralytics.models.yolo.detect import DetectionTrainer
 
-from image_adaptive_neural_network import ImageAdaptiveCNN
+from src.models.image_adaptive_neural_network import ImageAdaptiveCNN
+
+
+def legacy_yolo_modules():
+    """Support checkpoints pickled before the project moved into src/."""
+    return temporary_modules({
+        "IA_YOLO": "src.models.IA_YOLO",
+        "image_adaptive_neural_network": "src.models.image_adaptive_neural_network",
+    })
+
+
+def load_yolo_detector(checkpoint):
+    with legacy_yolo_modules():
+        return YOLO(str(checkpoint), task="detect")
 
 
 class IADetectionModel(DetectionModel):

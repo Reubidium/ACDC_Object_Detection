@@ -1,20 +1,29 @@
 """Evaluate the best checkpoint from one ACDC run on the held-out test split."""
 
+from pathlib import Path
+import sys
+
+# Allow both direct script execution and python -m scripts.<command>.
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import argparse
 import csv
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import math
+from time import perf_counter_ns
+
+import cv2
+import numpy as np
 
 from PIL import Image
 import torch
 import yaml
 from torchmetrics.detection import MeanAveragePrecision
 
-from constants import ACDC_CROWD_ANNOTATIONS_FILENAME, ACDC_WEATHERS
+from src.constants import ACDC_CROWD_ANNOTATIONS_FILENAME, ACDC_WEATHERS
+from src.utils import PROJECT_ROOT
 
-
-PROJECT_ROOT = Path(__file__).resolve().parent
 IOU_THRESHOLDS = [threshold / 100 for threshold in range(50, 91, 5)]
 SCORE_THRESHOLD = 0.001
 
@@ -33,14 +42,14 @@ def load_run_configuration(run_directory):
 
     dataset_yaml = resolve_configuration_path(configuration["dataset_yaml"])
     if not dataset_yaml.is_file():
-        raise FileNotFoundError(f"Dataset YAML not found at {dataset_yaml}. Run preprocess.py first.")
+        raise FileNotFoundError(f"Dataset YAML not found at {dataset_yaml}. Run python -m scripts.preprocess first.")
 
     return configuration, checkpoint, dataset_yaml
 
 
 def resolve_configuration_path(path):
     """Resolve a saved path from the project root, preserving legacy absolute paths."""
-    path = Path(path)
+    path = Path(str(path).replace("\\", "/"))
     return path if path.is_absolute() else (PROJECT_ROOT / path).resolve()
 
 
@@ -56,13 +65,13 @@ def load_test_data(dataset_yaml):
 
     image_paths = sorted(image_directory.glob("*.png"))
     if not image_paths:
-        raise ValueError(f"No test PNGs found in {image_directory}. Run preprocess.py first.")
+        raise ValueError(f"No test PNGs found in {image_directory}. Run python -m scripts.preprocess first.")
 
     crowd_path = dataset_yaml.parent / ACDC_CROWD_ANNOTATIONS_FILENAME
     if not crowd_path.is_file():
         raise FileNotFoundError(
             f"Crowd annotations not found at {crowd_path}. "
-            "Rerun python preprocess.py --dataset acdc to generate them."
+            "Rerun python -m scripts.preprocess --dataset acdc to generate them."
         )
     crowd_annotations = json.loads(crowd_path.read_text(encoding="utf-8"))
     if crowd_annotations.keys() - {path.name for path in image_paths}:
@@ -112,68 +121,46 @@ def load_test_data(dataset_yaml):
     return image_paths, targets, weather_groups, class_names
 
 
-def predict_yolo(checkpoint, dataset_yaml, settings, device, class_names):
-    """Collect predictions from a standard YOLO or IA-YOLO test pass."""
-    from ultralytics import YOLO
-    from ultralytics.models.yolo.detect import DetectionValidator
+def make_yolo_predictor(checkpoint, image_size, device, class_names):
+    from src.models.IA_YOLO import load_yolo_detector
+    from ultralytics.utils import nms, ops
 
-    predictions = {}
-
-    class TestValidator(DetectionValidator):
-        """Reuse test preprocessing and collect detections for the shared AP calculation."""
-
-        def get_desc(self):
-            return "Collecting test predictions"
-
-        def update_metrics(self, batch_predictions, batch):
-            for index, prediction in enumerate(batch_predictions):
-                sample = self._prepare_batch(index, batch)
-                scaled = self.scale_preds(prediction, sample)
-                predictions[Path(sample["im_file"]).name] = {
-                    "boxes": scaled["bboxes"].float().cpu(),
-                    "labels": scaled["cls"].long().cpu(),
-                    "scores": scaled["conf"].float().cpu(),
-                }
-
-        def get_stats(self):
-            return {}
-
-        def print_results(self):
-            pass
-
-    model = YOLO(str(checkpoint), task="detect")
-    if model.names != dict(enumerate(class_names)):
+    yolo = load_yolo_detector(checkpoint)
+    if yolo.names != dict(enumerate(class_names)):
         raise ValueError("The saved YOLO class order does not match the dataset YAML.")
+    model = yolo.model.to(device).float().eval().fuse(verbose=False)
+    stride = max(32, int(model.stride.max()))
 
-    with TemporaryDirectory() as output_directory:
-        model.val(
-            validator=TestValidator,
-            data=str(dataset_yaml),
-            split="test",
-            imgsz=settings["image_size"],
-            batch=settings["batch_size"],
-            device=device,
-            workers=0,
-            cache=False,
-            rect=True,
-            augment=False,
-            conf=SCORE_THRESHOLD,
-            max_det=300,
-            plots=False,
-            save_json=False,
-            save_txt=False,
-            project=output_directory,
-            name="test",
-        )
+    def predict(frame):
+        width, height = frame.size
+        # Match Ultralytics rectangular validation: long-side resize, then half-stride padding.
+        ratio = image_size / max(width, height)
+        w = min(image_size, math.ceil(width * ratio))
+        h = min(image_size, math.ceil(height * ratio))
+        pixels = np.asarray(frame)
+        if (w, h) != frame.size:
+            pixels = cv2.resize(pixels, (w, h), interpolation=cv2.INTER_LINEAR)
+        pw = math.ceil(width * ratio / stride + 0.5) * stride - w
+        ph = math.ceil(height * ratio / stride + 0.5) * stride - h
+        left, top = pw // 2, ph // 2
+        pixels = cv2.copyMakeBorder(pixels, top, ph - top, left, pw - left,
+                                    cv2.BORDER_CONSTANT, value=(114, 114, 114))
+        tensor = torch.from_numpy(pixels.transpose(2, 0, 1).copy()).unsqueeze(0).to(device).float() / 255
+        detections = nms.non_max_suppression(model(tensor), SCORE_THRESHOLD, 0.7,
+                                              multi_label=True, max_det=300)[0]
+        boxes = ops.scale_boxes(tensor.shape[2:], detections[:, :4].clone(), (height, width),
+                                ratio_pad=((h / height, w / width), (left, top)))
+        return {"boxes": boxes.cpu(), "labels": detections[:, 5].long().cpu(),
+                "scores": detections[:, 4].cpu()}
 
-    return predictions
+    return predict
 
 
-def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
+def make_rtdetr_predictor(checkpoint, image_paths, image_size, device, class_names):
     """Predict on the held-out images and return boxes in original image pixels."""
     from transformers import RTDetrImageProcessor, RTDetrV2ForObjectDetection
 
-    from train_ViT import RTDetrDataset, clip_rtdetr_detections
+    from src.training.train_ViT import RTDetrDataset, clip_rtdetr_detections
 
     processor = RTDetrImageProcessor.from_pretrained(checkpoint, local_files_only=True)
     model = RTDetrV2ForObjectDetection.from_pretrained(checkpoint, local_files_only=True)
@@ -183,11 +170,9 @@ def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
     model = model.to(device).eval()
     dataset = RTDetrDataset(image_paths[0].parent, processor, image_size)
 
-    predictions = {}
-    for image_path in image_paths:
-        with Image.open(image_path) as original:
-            original_width, original_height = original.size
-        image, resized_width, resized_height = dataset._prepare_image(image_path)
+    def predict(frame):
+        original_width, original_height = frame.size
+        image, resized_width, resized_height = dataset.prepare_frame(frame)
 
         # RT-DETR predicts against the padded canvas used during training.
         inputs = processor(images=image, do_resize=False, do_pad=False, return_tensors="pt")
@@ -202,9 +187,9 @@ def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
         # Undo the resize to match test labels in original image pixels.
         clipped["boxes"][:, 0::2].mul_(original_width / resized_width)
         clipped["boxes"][:, 1::2].mul_(original_height / resized_height)
-        predictions[image_path.name] = clipped
+        return clipped
 
-    return predictions
+    return predict
 
 
 def compute_average_precision(predictions, targets, weather_groups, class_names):
@@ -284,19 +269,79 @@ def evaluate_run(run_directory, requested_device):
         "====================================="
     )
 
+    device = torch.device(f"cuda:{device}" if str(device).isdecimal() else device)
     if model_type in {"yolo", "ia_yolo"}:
-        predictions = predict_yolo(checkpoint, dataset_yaml, settings, device, class_names)
+        detector = make_yolo_predictor(checkpoint, settings["image_size"], device, class_names)
     elif model_type == "rtdetr":
-        predictions = predict_rtdetr(checkpoint, image_paths, settings["image_size"], device, class_names)
+        detector = make_rtdetr_predictor(checkpoint, image_paths, settings["image_size"], device, class_names)
     else:
         raise ValueError(f"Unsupported model type: {model_type}")
+
+    from src.models.onerestore import load_restorer
+    restore = load_restorer(settings, device)
+
+    @torch.inference_mode()
+    def predict(frame):
+        return detector(restore(frame) if restore else frame)
+
+    predictions = {}
+    for path in image_paths:
+        with Image.open(path) as source:
+            predictions[path.name] = predict(source.convert("RGB"))
 
     if predictions.keys() != targets.keys():
         raise ValueError("The checkpoint must be evaluated on every image in the exported test split.")
 
     rows = compute_average_precision(predictions, targets, weather_groups, class_names)
     output_path = save_average_precision(rows, run_directory / "evaluation")
-    print(f"Test AP saved to {output_path}")
+    print(f"Test AP saved to {output_path}", flush=True)
+    benchmark_latency(predict, image_paths, device, settings, output_path.parent)
+
+
+def benchmark_latency(predict, paths, device, settings, directory):
+    """Time one decoded RGB frame through final CPU detections, after warm-up."""
+    def synchronize():
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        elif device.type == "mps":
+            torch.mps.synchronize()
+
+    summary = directory / "latency.csv"
+    details = directory / "latency_per_image.csv"
+    summary.unlink(missing_ok=True)
+    details.unlink(missing_ok=True)
+    warmup = min(10, len(paths))
+    for path in paths[:warmup]:
+        with Image.open(path) as source:
+            predict(source.convert("RGB"))
+
+    measurements = []
+    for path in paths:
+        with Image.open(path) as source:
+            frame = source.convert("RGB")
+        synchronize()
+        start = perf_counter_ns()
+        detections = predict(frame)
+        synchronize()
+        elapsed = (perf_counter_ns() - start) / 1e6
+        measurements.append((path.name, elapsed))
+        del detections
+
+    times = [ms for _, ms in measurements]
+    with details.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        writer.writerow(["image", "latency_ms"])
+        writer.writerows(measurements)
+    hardware = torch.cuda.get_device_name(device) if device.type == "cuda" else str(device)
+    row = dict(images=len(times), batch_size=1, warmup_images=warmup, device=str(device),
+               hardware=hardware, image_size=settings["image_size"], precision="float32",
+               mean_ms=float(np.mean(times)), median_ms=float(np.median(times)),
+               p95_ms=float(np.percentile(times, 95)))
+    with summary.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=list(row))
+        writer.writeheader()
+        writer.writerow(row)
+    print(f"Mean latency: {row['mean_ms']:.2f} ms/image ({summary})")
 
 
 def main():

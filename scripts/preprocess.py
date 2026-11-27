@@ -1,12 +1,18 @@
+from pathlib import Path
+import sys
+
+# Allow both direct script execution and python -m scripts.<command>.
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import argparse
 import json
 import yaml
-import constants
+from src import constants
 import shutil
 from torch.utils.data import Subset
-from acdc_dataset import ACDCDetection
-from BDD100k_dataset import BDD100kDetection
-from pathlib import Path
+from src.datasets.acdc_dataset import ACDCDetection
+from src.datasets.BDD100k_dataset import BDD100kDetection
 
 # Choose the smallest recording of each weather condition for validation. The rest of the images are used for training
 VALIDATION_RECORDINGS = {

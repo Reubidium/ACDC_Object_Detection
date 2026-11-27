@@ -16,3 +16,6 @@
 __pycache__/
 .DS_Store
 .vscode/
+
+# Local checkout of the upstream restoration model
+/OneRestore/

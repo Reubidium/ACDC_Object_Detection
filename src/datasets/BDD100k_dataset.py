@@ -8,7 +8,7 @@ import json
 import math
 from pathlib import Path
 from PIL import Image
-from acdc_dataset import CLASSES
+from src.datasets.acdc_dataset import CLASSES
 
 IMAGE_SIZE = (1280, 720)
 CLASS_NAMES = {"bike": "bicycle", "motor": "motorcycle"}

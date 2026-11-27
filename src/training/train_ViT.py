@@ -34,17 +34,18 @@ def read_rtdetr_dataset_config(dataset_yaml):
 class RTDetrDataset:
     """Read exported images and their YOLO-format labels."""
 
-    def __init__(self, image_directory, processor, image_size):
+    def __init__(self, image_directory, processor, image_size, restore=None):
         image_directory = Path(image_directory)
         self.image_paths = sorted(
             path for path in image_directory.glob("*")
             if path.is_file() and path.suffix.lower() in {".jpg", ".jpeg", ".png"}
         )
         if not self.image_paths:
-            raise ValueError(f"No exported images found in {image_directory}. Run preprocess.py first.")
+            raise ValueError(f"No exported images found in {image_directory}. Run python -m scripts.preprocess first.")
         self.label_directory = image_directory.parent.parent / "labels" / image_directory.name
         self.processor = processor
         self.image_size = image_size
+        self.restore = restore
         self.hsv = None
         self.flip_probability = 0.0
         self._cached_images = None
@@ -52,15 +53,38 @@ class RTDetrDataset:
     def __len__(self):
         return len(self.image_paths)
 
-    def cache_images(self):
+    def cache_images(self, shared=False):
         """Keep prepared RGB images in RAM before converting them to tensors."""
-        if self._cached_images is None:
+        if self._cached_images is not None:
+            return
+        if not shared:
             self._cached_images = [self._prepare_image(path) for path in self.image_paths]
+            return
+
+        # Pack RGB tensors into shared blocks so spawned workers reuse the same pixels.
+        cached = []
+        remaining = torch.empty(0, dtype=torch.uint8)
+        for path in self.image_paths:
+            image, width, height = self._prepare_image(path)
+            pixels = torch.from_numpy(np.array(image))
+            size = pixels.numel()
+            if remaining.numel() < size:
+                remaining = torch.empty(max(size, 64 << 20), dtype=torch.uint8).share_memory_()
+            view = remaining[:size].view_as(pixels)
+            view.copy_(pixels)
+            cached.append((view, width, height))
+            remaining = remaining[size:]
+        self._cached_images = cached
 
     def _prepare_image(self, image_path):
         with Image.open(image_path) as source:
             image = source.convert("RGB")
 
+        return self.prepare_frame(image)
+
+    def prepare_frame(self, image):
+        if self.restore is not None:
+            image = self.restore(image)
         width, height = image.size
         scale = self.image_size / max(width, height)
         width = max(1, round(width * scale))
@@ -79,6 +103,8 @@ class RTDetrDataset:
             image, width, height = self._prepare_image(image_path)
         else:
             image, width, height = self._cached_images[index]
+            if isinstance(image, torch.Tensor):
+                image = Image.fromarray(image.numpy())
 
         flip = False
         if self.hsv is not None:
@@ -293,7 +319,7 @@ def save_training_plot(history, path):
     plt.close(figure)
 
 
-def train_rtdetr(settings, dataset_yaml, run_directory):
+def train_rtdetr(settings, dataset_yaml, run_directory, previews=None):
     """Fine-tune RT-DETRv2 and return the best validation checkpoint directory."""
     required_packages = ("transformers", "torchmetrics", "pycocotools")
     missing = [package for package in required_packages if find_spec(package) is None]
@@ -318,11 +344,9 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
     val_dataset = RTDetrDataset(val_images, processor, settings["image_size"])
     workers = settings["dataloader_workers"]
     if settings["cache"] in (True, "ram"):
-        # A single process avoids duplicating the image cache across loader workers.
-        workers = 0
-        print(f"Caching {len(train_dataset) + len(val_dataset):,} decoded images in RAM (0 loader workers).")
-        train_dataset.cache_images()
-        val_dataset.cache_images()
+        print(f"Caching prepared images in RAM ({workers} loader workers).")
+        train_dataset.cache_images(shared=workers > 0)
+        val_dataset.cache_images(shared=workers > 0)
 
     # Share the image cache while measuring training mAP on unaugmented inputs.
     train_eval_dataset = copy(train_dataset) if settings.get("compute_training_map", False) else None
@@ -405,6 +429,8 @@ def train_rtdetr(settings, dataset_yaml, run_directory):
                 "learning_rate": learning_rate,
                 "epoch_seconds": perf_counter() - started_at,
             }
+            if previews is not None:
+                previews.save(epoch)
             history.append(row)
             writer.writerow(row)
             log.flush()

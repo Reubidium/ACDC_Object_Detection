@@ -2,10 +2,9 @@
 
 import torch
 from pathlib import Path
-from ultralytics import YOLO
 from ultralytics.models.yolo.detect import DetectionTrainer
-from IA_YOLO import IATrainer
-from image_adjustment_previews import TrainingPreviews
+from src.models.IA_YOLO import IATrainer, legacy_yolo_modules, load_yolo_detector
+from src.training.image_adjustment_previews import TrainingPreviews
 
 # The current Ultralytics framework does not record the training split mAP.
 # The class below adds uses the training images with validation preprocessing to compute a training mAP after each epoch.
@@ -106,12 +105,21 @@ def create_yolo_training_arguments(settings, dataset_yaml, run_directory, device
     return arguments
 
 
-def train_yolo(settings, dataset_yaml, run_directory):
+def train_yolo(settings, dataset_yaml, run_directory, previews=None, resume_from=None):
     """Fine-tune plain YOLO or YOLO with the learned image adjustment module."""
 
     device = select_training_device(settings["device"])
     arguments = create_yolo_training_arguments(settings, dataset_yaml, run_directory, device)
-    model = YOLO(settings["checkpoint"], task="detect")
+    model = load_yolo_detector(resume_from or settings["checkpoint"])
+    if resume_from:
+        state = model.ckpt
+        epoch = state.get("epoch", -1)
+        if epoch < 0 or state.get("optimizer") is None:
+            raise ValueError("This checkpoint lacks resumable epoch/optimizer state. It may already be finalized.")
+        if epoch + 1 >= settings["epochs"]:
+            raise ValueError("The checkpoint has reached the configured epoch limit.")
+        print(f"Resuming from {resume_from} at epoch {epoch + 2}/{settings['epochs']}", flush=True)
+        arguments.update(resume=str(resume_from), save_dir=str(run_directory))
 
     compute_training_map = settings.get("compute_training_map", False)
     arguments["trainer"] = TrainingMapTrainer if compute_training_map else DetectionTrainer
@@ -122,5 +130,12 @@ def train_yolo(settings, dataset_yaml, run_directory):
             TrainingPreviews(every=preview_every, show=False).attach(model)
 
     print(f"Training device: {device}")
-    model.train(**arguments)
+    if previews is not None:
+        model.add_callback("on_train_epoch_end", previews.epoch_end)
+    if resume_from:
+        # The trainer reloads the checkpoint internally when restoring the optimizer.
+        with legacy_yolo_modules():
+            model.train(**arguments)
+    else:
+        model.train(**arguments)
     return Path(model.trainer.best).resolve()

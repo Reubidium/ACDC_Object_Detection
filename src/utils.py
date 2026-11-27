@@ -4,6 +4,9 @@ import json
 from pathlib import Path
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
 def load_config(config_path):
     """Load a JSON object, explaining errors before falling back to defaults."""
     config_path = Path(config_path)
