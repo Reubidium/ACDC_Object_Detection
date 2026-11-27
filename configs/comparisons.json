@@ -1,7 +1,19 @@
 {
   "runs": {
-    "Plain YOLO12m": "runs/plain_yolo/2026-11-15_22-07-20_291959",
-    "Augmented YOLO12m": "runs/yolo_augmented/2026-11-16_09-06-34_488784",
-    "IA-YOLO12m": "runs/ia_yolo/2026-11-17_00-17-04_717103"
+    
+    "YOLO12m Baseline (ACDC only)": "runs/plain_yolo_baseline_acdc_only/2026-11-21_09-15-20_853167",
+    "YOLO12m Augmented (ACDC only)": "runs/plain_yolo_augmented_acdc_only/2026-11-21_09-54-56_019638",
+    "YOLO12m Baseline": "runs/plain_yolo_baseline/2026-11-21_18-30-59_801672",
+    "YOLO12m Augmented": "runs/plain_yolo_augmented/2026-11-22_14-36-56_833778",
+    "YOLO12m Restored": "runs/plain_yolo_restored/2026-11-25_14-50-13_571906",
+    "YOLO12m Restored + Augmented": "runs/plain_yolo_restored_augmented/2026-11-26_05-21-26_996440",
+    
+    "IA-YOLO12m Baseline (ACDC only)": "runs/ia_yolo_baseline_acdc_only/2026-11-21_10-51-01_128585",
+    "IA-YOLO12m Baseline": "runs/ia_yolo_baseline/2026-11-22_03-59-48_006766",
+    "IA-YOLO12m Augmented": "runs/ia_yolo_augmented/2026-11-23_04-11-09_939328",
+
+    "RT-DETR Baseline": "runs/rtdetr_baseline/2026-11-23_20-46-30_246414",
+    "RT-DETR Augmented": "runs/rtdetr_augmented/2026-11-24_08-17-43_973013"
+
   }
 }
