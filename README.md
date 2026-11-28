@@ -285,14 +285,23 @@ Use `plain_yolo_restored_augmented` for the combined strategy. Restored runs use
 
 Preview intervals are measured in epochs. `preview_every` controls IA-YOLO previews and `onerestore_preview_every` controls OneRestore previews. Both default to 5. Set either to 0 to disable that preview, or override it for an individual experiment. Enabled previews also run before training and after epoch 1.
 
-### Experiment status
+### Experiment Status (NVIDIA RTX 5080)
+
+| Training pipeline | Strategy | YOLO12m | IA-YOLO12m | RT-DETRv2-S |
+| --- | --- | --- | --- | --- |
+| ACDC only | Baseline | Complete | Complete | Complete (Comparison Pending) |
+| ACDC only | Augmentation | Complete | In Progress | In Progress |
+| BDD100K → ACDC | Baseline | Complete | Complete | Complete |
+| BDD100K → ACDC | Augmentation | Complete | Complete | Complete |
+
+### Experiment Status (RunPod GPU)
 
 | Training pipeline | Strategy | YOLO12m | IA-YOLO12m | RT-DETRv2-S | YOLO12l | IA-YOLO12l | RT-DETRv2-M\* |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| ACDC only | Baseline | Complete | Complete | Complete (Comparison Pending) | Open | Open | Open |
-| ACDC only | Augmentation | Complete | Open | Open | Open | Open | Open |
-| BDD100K → ACDC | Baseline | Complete | Complete | Complete | Open | Open | Open |
-| BDD100K → ACDC | Augmentation | Complete | Complete | Complete | Open | Open | Open |
+| ACDC only | Baseline | Open | Open | Open | Open | Open | Open |
+| ACDC only | Augmentation | Open | Open | Open | Open | Open | Open |
+| BDD100K → ACDC | Baseline | Open | Open | Open | Open | Open | Open |
+| BDD100K → ACDC | Augmentation | Open | Open | Open | Open | Open | Open |
 
 ## File Structure
 
