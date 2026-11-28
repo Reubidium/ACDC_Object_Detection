@@ -54,17 +54,6 @@
       "checkpoint": "pretrained_weights/yolo12m.pt",
       "augmentation": true
     },
-    "plain_yolo_restored": {
-      "model": "yolo",
-      "checkpoint": "pretrained_weights/yolo12m.pt",
-      "use_onerestore": true
-    },
-    "plain_yolo_restored_augmented": {
-      "model": "yolo",
-      "checkpoint": "pretrained_weights/yolo12m.pt",
-      "augmentation": true,
-      "use_onerestore": true
-    },
     "plain_yolo_baseline_acdc_only": {
       "model": "yolo",
       "checkpoint": "pretrained_weights/yolo12m.pt",
@@ -76,19 +65,6 @@
       "augmentation": true,
       "ACDC_dataset_only": true
     },
-    "plain_yolo_restored_acdc_only": {
-      "model": "yolo",
-      "checkpoint": "pretrained_weights/yolo12m.pt",
-      "use_onerestore": true,
-      "ACDC_dataset_only": true
-    },
-    "plain_yolo_restored_augmented_acdc_only": {
-      "model": "yolo",
-      "checkpoint": "pretrained_weights/yolo12m.pt",
-      "augmentation": true,
-      "use_onerestore": true,
-      "ACDC_dataset_only": true
-    },
     "ia_yolo_baseline": {
       "model": "ia_yolo",
       "checkpoint": "pretrained_weights/yolo12m.pt"
@@ -97,17 +73,6 @@
       "model": "ia_yolo",
       "checkpoint": "pretrained_weights/yolo12m.pt",
       "augmentation": true
-    },
-    "ia_yolo_restored": {
-      "model": "ia_yolo",
-      "checkpoint": "pretrained_weights/yolo12m.pt",
-      "use_onerestore": true
-    },
-    "ia_yolo_restored_augmented": {
-      "model": "ia_yolo",
-      "checkpoint": "pretrained_weights/yolo12m.pt",
-      "augmentation": true,
-      "use_onerestore": true
     },
     "ia_yolo_baseline_acdc_only": {
       "model": "ia_yolo",
@@ -118,19 +83,6 @@
       "model": "ia_yolo",
       "checkpoint": "pretrained_weights/yolo12m.pt",
       "augmentation": true,
-      "ACDC_dataset_only": true
-    },
-    "ia_yolo_restored_acdc_only": {
-      "model": "ia_yolo",
-      "checkpoint": "pretrained_weights/yolo12m.pt",
-      "use_onerestore": true,
-      "ACDC_dataset_only": true
-    },
-    "ia_yolo_restored_augmented_acdc_only": {
-      "model": "ia_yolo",
-      "checkpoint": "pretrained_weights/yolo12m.pt",
-      "augmentation": true,
-      "use_onerestore": true,
       "ACDC_dataset_only": true
     },
     "rtdetr_baseline": {
@@ -150,25 +102,6 @@
       "ACDC_batch_size": 4,
       "augmentation": true
     },
-    "rtdetr_restored": {
-      "model": "rtdetr",
-      "checkpoint": "PekingU/rtdetr_v2_r18vd",
-      "max_grad_norm": 0.1,
-      "deterministic": false,
-      "BDD100K_batch_size": 8,
-      "ACDC_batch_size": 4,
-      "use_onerestore": true
-    },
-    "rtdetr_restored_augmented": {
-      "model": "rtdetr",
-      "checkpoint": "PekingU/rtdetr_v2_r18vd",
-      "max_grad_norm": 0.1,
-      "deterministic": false,
-      "BDD100K_batch_size": 8,
-      "ACDC_batch_size": 4,
-      "augmentation": true,
-      "use_onerestore": true
-    },
     "rtdetr_baseline_acdc_only": {
       "model": "rtdetr",
       "checkpoint": "PekingU/rtdetr_v2_r18vd",
@@ -186,27 +119,6 @@
       "BDD100K_batch_size": 8,
       "ACDC_batch_size": 4,
       "augmentation": true,
-      "ACDC_dataset_only": true
-    },
-    "rtdetr_restored_acdc_only": {
-      "model": "rtdetr",
-      "checkpoint": "PekingU/rtdetr_v2_r18vd",
-      "max_grad_norm": 0.1,
-      "deterministic": false,
-      "BDD100K_batch_size": 8,
-      "ACDC_batch_size": 4,
-      "use_onerestore": true,
-      "ACDC_dataset_only": true
-    },
-    "rtdetr_restored_augmented_acdc_only": {
-      "model": "rtdetr",
-      "checkpoint": "PekingU/rtdetr_v2_r18vd",
-      "max_grad_norm": 0.1,
-      "deterministic": false,
-      "BDD100K_batch_size": 8,
-      "ACDC_batch_size": 4,
-      "augmentation": true,
-      "use_onerestore": true,
       "ACDC_dataset_only": true
     }
   }

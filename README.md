@@ -289,14 +289,10 @@ Preview intervals are measured in epochs. `preview_every` controls IA-YOLO previ
 
 | Training pipeline | Strategy | YOLO12m | IA-YOLO12m | RT-DETRv2 |
 | --- | --- | --- | --- | --- |
-| ACDC only | Baseline | Complete | Complete | In progress (Ruben) |
+| ACDC only | Baseline | Complete | Complete | Complete (Comparison Pending) |
 | ACDC only | Augmentation | Complete | Open | Open |
-| ACDC only | OneRestore | Open | Open | Open |
-| ACDC only | OneRestore + Augmentation | Open | Open | Open |
 | BDD100K → ACDC | Baseline | Complete | Complete | Complete |
 | BDD100K → ACDC | Augmentation | Complete | Complete | Complete |
-| BDD100K → ACDC | OneRestore | Complete | Complete (comparison pending) | In progress (Ruben) |
-| BDD100K → ACDC | OneRestore + Augmentation | Complete | In progress (Ruben) | In progress (Ruben) |
 
 ## File Structure
 
