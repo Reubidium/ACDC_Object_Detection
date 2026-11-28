@@ -65,6 +65,26 @@
       "augmentation": true,
       "ACDC_dataset_only": true
     },
+    "plain_yolo12l_baseline": {
+      "model": "yolo",
+      "checkpoint": "pretrained_weights/yolo12l.pt"
+    },
+    "plain_yolo12l_augmented": {
+      "model": "yolo",
+      "checkpoint": "pretrained_weights/yolo12l.pt",
+      "augmentation": true
+    },
+    "plain_yolo12l_baseline_acdc_only": {
+      "model": "yolo",
+      "checkpoint": "pretrained_weights/yolo12l.pt",
+      "ACDC_dataset_only": true
+    },
+    "plain_yolo12l_augmented_acdc_only": {
+      "model": "yolo",
+      "checkpoint": "pretrained_weights/yolo12l.pt",
+      "augmentation": true,
+      "ACDC_dataset_only": true
+    },
     "ia_yolo_baseline": {
       "model": "ia_yolo",
       "checkpoint": "pretrained_weights/yolo12m.pt"
@@ -82,6 +102,26 @@
     "ia_yolo_augmented_acdc_only": {
       "model": "ia_yolo",
       "checkpoint": "pretrained_weights/yolo12m.pt",
+      "augmentation": true,
+      "ACDC_dataset_only": true
+    },
+    "ia_yolo12l_baseline": {
+      "model": "ia_yolo",
+      "checkpoint": "pretrained_weights/yolo12l.pt"
+    },
+    "ia_yolo12l_augmented": {
+      "model": "ia_yolo",
+      "checkpoint": "pretrained_weights/yolo12l.pt",
+      "augmentation": true
+    },
+    "ia_yolo12l_baseline_acdc_only": {
+      "model": "ia_yolo",
+      "checkpoint": "pretrained_weights/yolo12l.pt",
+      "ACDC_dataset_only": true
+    },
+    "ia_yolo12l_augmented_acdc_only": {
+      "model": "ia_yolo",
+      "checkpoint": "pretrained_weights/yolo12l.pt",
       "augmentation": true,
       "ACDC_dataset_only": true
     },
@@ -114,6 +154,42 @@
     "rtdetr_augmented_acdc_only": {
       "model": "rtdetr",
       "checkpoint": "PekingU/rtdetr_v2_r18vd",
+      "max_grad_norm": 0.1,
+      "deterministic": false,
+      "BDD100K_batch_size": 8,
+      "ACDC_batch_size": 4,
+      "augmentation": true,
+      "ACDC_dataset_only": true
+    },
+    "rtdetr_large_baseline": {
+      "model": "rtdetr",
+      "checkpoint": "PekingU/rtdetr_v2_r34vd",
+      "max_grad_norm": 0.1,
+      "deterministic": false,
+      "BDD100K_batch_size": 8,
+      "ACDC_batch_size": 4
+    },
+    "rtdetr_large_augmented": {
+      "model": "rtdetr",
+      "checkpoint": "PekingU/rtdetr_v2_r34vd",
+      "max_grad_norm": 0.1,
+      "deterministic": false,
+      "BDD100K_batch_size": 8,
+      "ACDC_batch_size": 4,
+      "augmentation": true
+    },
+    "rtdetr_large_baseline_acdc_only": {
+      "model": "rtdetr",
+      "checkpoint": "PekingU/rtdetr_v2_r34vd",
+      "max_grad_norm": 0.1,
+      "deterministic": false,
+      "BDD100K_batch_size": 8,
+      "ACDC_batch_size": 4,
+      "ACDC_dataset_only": true
+    },
+    "rtdetr_large_augmented_acdc_only": {
+      "model": "rtdetr",
+      "checkpoint": "PekingU/rtdetr_v2_r34vd",
       "max_grad_norm": 0.1,
       "deterministic": false,
       "BDD100K_batch_size": 8,
