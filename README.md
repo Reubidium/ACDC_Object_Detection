@@ -6,6 +6,18 @@ This project compares how accurately and quickly YOLO12m, image-adaptive YOLO12m
 
 The planned experiments compare each detector under four strategies: baseline training, augmentation, OneRestore image restoration, and OneRestore image restoration with augmentation. We evaluate completed runs on the same 406 held-out ACDC images and report detection accuracy overall, by weather condition, and by object class. We also measure end-to-end latency one image at a time, including restoration when enabled, to assess how much processing time each accuracy gain costs.
 
+## Experiment Scripts
+
+From the repository root, use `python -m scripts.<script_name>` without the `.py` extension (for example, `python -m scripts.run --help`). Alternatively, cd into the scripts directory with `cd scripts` and run the file by name (for example, `python run.py --help`).
+
+| Script | Purpose |
+| --- | --- |
+| [preprocess.py](scripts/preprocess.py) | Converts the original BDD100K and ACDC images and annotations into YOLO-format datasets for training and evaluation. |
+| [prepare_onerestore.py](scripts/prepare_onerestore.py) | Packages the pretrained OneRestore weights once for experiments that use image restoration. |
+| [run.py](scripts/run.py) | Trains the selected detector on ACDC, optionally training on BDD100K first, and saves checkpoints and training logs. |
+| [evaluate.py](scripts/evaluate.py) | Tests a run’s best checkpoint on held-out ACDC images and records overall, per-weather, and per-class detection scores plus per-image latency. |
+| [compare.py](scripts/compare.py) | Reads saved results for the runs selected in the comparison configuration and generates side-by-side tables and figures. |
+
 ## Quick Instructions
 
 Run the commands below from the repository root. The example used below runs **IA-YOLO12m with augmentation on ACDC only** from [configs/experiments.json](configs/experiments.json). You can substitute any experiment name from [configs/experiments.json](configs/experiments.json).
