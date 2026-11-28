@@ -1,10 +1,10 @@
-# Object Detection Under Adverse Driving Conditions: Comparing Detector Architectures and Training Strategies
+# Object Detection Under Adverse Driving Conditions: Effects of BDD100K Pretraining, Augmentation, Image Adaptation, and Restoration
 
 ## Project Overview
 
-This project studies how accurately three object detectors locate and classify road users in fog, nighttime, rain, and snow. Each detector starts from COCO-pretrained weights, trains on BDD100K driving scenes, and then fine-tunes on ACDC. All models use the same eight detection classes: person, rider, car, truck, bus, train, motorcycle, and bicycle.
+This project compares how accurately and quickly YOLO12m, image-adaptive YOLO12m (IA-YOLO12m), and RT-DETRv2 detect road objects in fog, at night, in rain, and in snow. The detectors are similar in parameter count and start from COCO-pretrained weights. We compare two training pipelines: fine-tuning directly on ACDC and training first on BDD100K driving scenes before fine-tuning on ACDC. Both pipelines use the same eight detection classes: person, rider, car, truck, bus, train, motorcycle, and bicycle.
 
-The experiments compare architectures under the same training strategy and measure the effect of augmentation within each architecture. Reporting detection accuracy separately for each weather condition shows whether an overall improvement carries over to difficult conditions such as nighttime.
+The planned experiments compare each detector under four strategies: baseline training, augmentation, OneRestore image restoration, and OneRestore image restoration with augmentation. We evaluate completed runs on the same 406 held-out ACDC images and report detection accuracy overall, by weather condition, and by object class. We also measure end-to-end latency one image at a time, including restoration when enabled, to assess how much processing time each accuracy gain costs.
 
 ## Results
 
