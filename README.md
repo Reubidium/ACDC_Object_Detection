@@ -10,6 +10,8 @@ The planned experiments compare each detector under four strategies: baseline tr
 
 Run the commands below from the repository root. The example used below runs **IA-YOLO12m with augmentation on ACDC only** from [configs/experiments.json](configs/experiments.json). You can substitute any experiment name from [configs/experiments.json](configs/experiments.json).
 
+To see the arguments and options for any script in `scripts/`, add `--help` to its command, for example `python -m scripts.run --help`.
+
 1. **Download and arrange the datasets.**
 
     **BDD100K**
@@ -61,12 +63,17 @@ Run the commands below from the repository root. The example used below runs **I
 
 3. **Process the datasets once.** 
 
+    To process both datasets create their YOLO directories, run:
+    ```powershell
+    python -m scripts.preprocess
+    ```
+
     To process ACDC and create its YOLO directory, run:
     ```powershell
     python -m scripts.preprocess --dataset acdc
     ```
     
-    For two-stage experiments, to process BDD100K and create its YOLO directory, run:
+    To process BDD100K and create its YOLO directory, run:
     ```powershell
     python -m scripts.preprocess --dataset bdd100k
     ```
