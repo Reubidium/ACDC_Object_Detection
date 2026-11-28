@@ -1,0 +1,113 @@
+{
+  "created_at": "2026-11-26T22:04:48.106850-05:00",
+  "config": "configs/comparisons.json",
+  "runs": [
+    {
+      "label": "YOLO12m Baseline (ACDC only)",
+      "directory": "runs/plain_yolo_baseline_acdc_only/2026-11-21_09-15-20_853167",
+      "run_configuration": "runs/plain_yolo_baseline_acdc_only/2026-11-21_09-15-20_853167/configuration.json",
+      "evaluation_csv": "runs/plain_yolo_baseline_acdc_only/2026-11-21_09-15-20_853167/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/plain_yolo_baseline_acdc_only/2026-11-21_09-15-20_853167/results.csv"
+      }
+    },
+    {
+      "label": "YOLO12m Augmented (ACDC only)",
+      "directory": "runs/plain_yolo_augmented_acdc_only/2026-11-21_09-54-56_019638",
+      "run_configuration": "runs/plain_yolo_augmented_acdc_only/2026-11-21_09-54-56_019638/configuration.json",
+      "evaluation_csv": "runs/plain_yolo_augmented_acdc_only/2026-11-21_09-54-56_019638/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/plain_yolo_augmented_acdc_only/2026-11-21_09-54-56_019638/results.csv"
+      }
+    },
+    {
+      "label": "YOLO12m Baseline",
+      "directory": "runs/plain_yolo_baseline/2026-11-21_18-30-59_801672",
+      "run_configuration": "runs/plain_yolo_baseline/2026-11-21_18-30-59_801672/configuration.json",
+      "evaluation_csv": "runs/plain_yolo_baseline/2026-11-21_18-30-59_801672/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/plain_yolo_baseline/2026-11-21_18-30-59_801672/results.csv",
+        "BDD100K": "runs/plain_yolo_baseline/2026-11-21_18-30-59_801672/bdd100k_pretraining/results.csv"
+      }
+    },
+    {
+      "label": "YOLO12m Augmented",
+      "directory": "runs/plain_yolo_augmented/2026-11-22_14-36-56_833778",
+      "run_configuration": "runs/plain_yolo_augmented/2026-11-22_14-36-56_833778/configuration.json",
+      "evaluation_csv": "runs/plain_yolo_augmented/2026-11-22_14-36-56_833778/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/plain_yolo_augmented/2026-11-22_14-36-56_833778/results.csv",
+        "BDD100K": "runs/plain_yolo_augmented/2026-11-22_14-36-56_833778/bdd100k_pretraining/results.csv"
+      }
+    },
+    {
+      "label": "YOLO12m Restored",
+      "directory": "runs/plain_yolo_restored/2026-11-25_14-50-13_571906",
+      "run_configuration": "runs/plain_yolo_restored/2026-11-25_14-50-13_571906/configuration.json",
+      "evaluation_csv": "runs/plain_yolo_restored/2026-11-25_14-50-13_571906/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/plain_yolo_restored/2026-11-25_14-50-13_571906/results.csv",
+        "BDD100K": "runs/plain_yolo_restored/2026-11-25_14-50-13_571906/bdd100k_pretraining/results.csv"
+      }
+    },
+    {
+      "label": "YOLO12m Restored + Augmented",
+      "directory": "runs/plain_yolo_restored_augmented/2026-11-26_05-21-26_996440",
+      "run_configuration": "runs/plain_yolo_restored_augmented/2026-11-26_05-21-26_996440/configuration.json",
+      "evaluation_csv": "runs/plain_yolo_restored_augmented/2026-11-26_05-21-26_996440/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/plain_yolo_restored_augmented/2026-11-26_05-21-26_996440/results.csv",
+        "BDD100K": "runs/plain_yolo_restored_augmented/2026-11-26_05-21-26_996440/bdd100k_pretraining/results.csv"
+      }
+    },
+    {
+      "label": "IA-YOLO12m Baseline (ACDC only)",
+      "directory": "runs/ia_yolo_baseline_acdc_only/2026-11-21_10-51-01_128585",
+      "run_configuration": "runs/ia_yolo_baseline_acdc_only/2026-11-21_10-51-01_128585/configuration.json",
+      "evaluation_csv": "runs/ia_yolo_baseline_acdc_only/2026-11-21_10-51-01_128585/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/ia_yolo_baseline_acdc_only/2026-11-21_10-51-01_128585/results.csv"
+      }
+    },
+    {
+      "label": "IA-YOLO12m Baseline",
+      "directory": "runs/ia_yolo_baseline/2026-11-22_03-59-48_006766",
+      "run_configuration": "runs/ia_yolo_baseline/2026-11-22_03-59-48_006766/configuration.json",
+      "evaluation_csv": "runs/ia_yolo_baseline/2026-11-22_03-59-48_006766/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/ia_yolo_baseline/2026-11-22_03-59-48_006766/results.csv",
+        "BDD100K": "runs/ia_yolo_baseline/2026-11-22_03-59-48_006766/bdd100k_pretraining/results.csv"
+      }
+    },
+    {
+      "label": "IA-YOLO12m Augmented",
+      "directory": "runs/ia_yolo_augmented/2026-11-23_04-11-09_939328",
+      "run_configuration": "runs/ia_yolo_augmented/2026-11-23_04-11-09_939328/configuration.json",
+      "evaluation_csv": "runs/ia_yolo_augmented/2026-11-23_04-11-09_939328/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/ia_yolo_augmented/2026-11-23_04-11-09_939328/results.csv",
+        "BDD100K": "runs/ia_yolo_augmented/2026-11-23_04-11-09_939328/bdd100k_pretraining/results.csv"
+      }
+    },
+    {
+      "label": "RT-DETR Baseline",
+      "directory": "runs/rtdetr_baseline/2026-11-23_20-46-30_246414",
+      "run_configuration": "runs/rtdetr_baseline/2026-11-23_20-46-30_246414/configuration.json",
+      "evaluation_csv": "runs/rtdetr_baseline/2026-11-23_20-46-30_246414/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/rtdetr_baseline/2026-11-23_20-46-30_246414/training.csv",
+        "BDD100K": "runs/rtdetr_baseline/2026-11-23_20-46-30_246414/bdd100k_pretraining/training.csv"
+      }
+    },
+    {
+      "label": "RT-DETR Augmented",
+      "directory": "runs/rtdetr_augmented/2026-11-24_08-17-43_973013",
+      "run_configuration": "runs/rtdetr_augmented/2026-11-24_08-17-43_973013/configuration.json",
+      "evaluation_csv": "runs/rtdetr_augmented/2026-11-24_08-17-43_973013/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/rtdetr_augmented/2026-11-24_08-17-43_973013/training.csv",
+        "BDD100K": "runs/rtdetr_augmented/2026-11-24_08-17-43_973013/bdd100k_pretraining/training.csv"
+      }
+    }
+  ]
+}

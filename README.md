@@ -8,36 +8,71 @@ The experiments compare architectures under the same training strategy and measu
 
 ## Results
 
-The six runs below used the same 406-image ACDC held-out test set. All scores are detection mAP50–90 (%). Bold values mark the highest score in each column across both training pipelines.
+This covers 11 completed configurations evaluated on the same 406 held-out ACDC images. Overall and weather scores are mAP50–90 (%). Class scores are AP50–90 (%). Bold values mark the highest score in each accuracy column and the lowest mean latency.
 
-| Training data | Detector and strategy | Overall | Fog | Night | Rain | Snow |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| ACDC only | Plain YOLO12m | 34.91 | 54.79 | 21.90 | 32.35 | 42.31 |
-| ACDC only | Augmented YOLO12m | 33.17 | 55.22 | 21.62 | 31.10 | 40.73 |
-| ACDC only | IA-YOLO12m | 34.27 | 53.16 | 27.29 | 28.25 | 40.43 |
-| BDD100K → ACDC | Plain YOLO12m | 34.85 | 54.53 | 28.01 | 29.20 | 43.48 |
-| BDD100K → ACDC | Augmented YOLO12m | **38.37** | 59.81 | 28.10 | **34.62** | **48.85** |
-| BDD100K → ACDC | IA-YOLO12m | 37.41 | **61.84** | **31.78** | 30.39 | 45.39 |
+Augmented RT-DETRv2 led overall (40.96%), followed by baseline RT-DETRv2 (40.23%). For YOLO12m, augmentation lowered overall mAP from 34.90% to 33.18% with ACDC-only training and raised it from 34.85% to 38.36% after BDD100K pretraining.
 
-Plain YOLO12m scored highest overall among the ACDC-only runs (34.91%). With BDD100K training before ACDC fine-tuning, augmented YOLO12m led overall (38.37%) and in rain and snow. IA-YOLO12m scored highest in fog (61.84%) and at night (31.78%). Night had the lowest score for every configuration.
+![Overall ACDC test mAP50–90 ranked across all 11 configurations](docs/figures/overall_map50_90.png)
 
-Comparing each configuration across pipelines, overall mAP changed by −0.06 percentage points for plain YOLO12m, +5.20 for augmented YOLO12m, and +3.14 for IA-YOLO12m. The plain model’s nearly unchanged overall score masks a 6.11-point gain at night and a 3.15-point drop in rain. These differences describe one run per configuration.
+### Accuracy and latency
+
+Latency was measured one image at a time on an NVIDIA GeForce RTX 5080 after a 10-image warm-up, from a decoded RGB frame to final detections on the CPU. Timing includes OneRestore for the restoration runs. Baseline RT-DETRv2 was fastest at 38.01 ms/image. Adding OneRestore to baseline YOLO12m raised mAP from 34.85% to 36.19% and mean latency from 49.21 to 315.21 ms/image.
+
+![Overall ACDC test mAP50–90 versus mean end-to-end latency](docs/figures/accuracy_latency.png)
+
+| Training data | Detector and strategy | Overall mAP50–90 (%) | Mean latency (ms/image) |
+| --- | --- | ---: | ---: |
+| ACDC only | YOLO12m Baseline | 34.90 | 48.94 |
+| ACDC only | YOLO12m Augmented | 33.18 | 49.13 |
+| ACDC only | IA-YOLO12m Baseline | 34.27 | 53.39 |
+| BDD100K → ACDC | YOLO12m Baseline | 34.85 | 49.21 |
+| BDD100K → ACDC | YOLO12m Augmented | 38.36 | 49.18 |
+| BDD100K → ACDC | YOLO12m OneRestore | 36.19 | 315.21 |
+| BDD100K → ACDC | YOLO12m OneRestore + Augmented | 37.67 | 316.73 |
+| BDD100K → ACDC | IA-YOLO12m Baseline | 37.40 | 53.41 |
+| BDD100K → ACDC | IA-YOLO12m Augmented | 37.92 | 53.41 |
+| BDD100K → ACDC | RT-DETRv2 Baseline | 40.23 | **38.01** |
+| BDD100K → ACDC | RT-DETRv2 Augmented | **40.96** | 40.01 |
+
+### Detection accuracy by weather
+
+Baseline IA-YOLO12m led in fog (61.84%) and at night (31.74%). Augmented RT-DETRv2 led in rain (35.73%), and augmented YOLO12m led in snow (48.86%). All four weather leaders used BDD100K pretraining followed by ACDC fine-tuning.
+
+![ACDC test mAP50–90 for each configuration in fog, night, rain, and snow](docs/figures/per_weather_map50_90.png)
+
+| Training data | Detector and strategy | Fog | Night | Rain | Snow |
+| --- | --- | ---: | ---: | ---: | ---: |
+| ACDC only | YOLO12m Baseline | 54.75 | 21.87 | 32.35 | 42.31 |
+| ACDC only | YOLO12m Augmented | 55.22 | 21.63 | 31.12 | 40.73 |
+| ACDC only | IA-YOLO12m Baseline | 53.17 | 27.30 | 28.25 | 40.42 |
+| BDD100K → ACDC | YOLO12m Baseline | 54.53 | 28.02 | 29.14 | 43.46 |
+| BDD100K → ACDC | YOLO12m Augmented | 59.83 | 28.08 | 34.62 | **48.86** |
+| BDD100K → ACDC | YOLO12m OneRestore | 60.93 | 26.39 | 29.97 | 44.57 |
+| BDD100K → ACDC | YOLO12m OneRestore + Augmented | 58.78 | 30.79 | 30.60 | 45.47 |
+| BDD100K → ACDC | IA-YOLO12m Baseline | **61.84** | **31.74** | 30.38 | 45.39 |
+| BDD100K → ACDC | IA-YOLO12m Augmented | 60.64 | 28.27 | 33.16 | 46.15 |
+| BDD100K → ACDC | RT-DETRv2 Baseline | 57.53 | 30.50 | 34.59 | 46.15 |
+| BDD100K → ACDC | RT-DETRv2 Augmented | 57.57 | 31.02 | **35.73** | 47.82 |
 
 ### Detection accuracy by class
 
-Both figures show AP50–90 for each object class on the same 406 held-out ACDC images. They use the same vertical scale and detector colors.
+Cars had the highest class AP in every run. YOLO12m with OneRestore and augmentation reached the highest car AP (77.94%). Baseline IA-YOLO12m led on trucks (54.18%), while augmented RT-DETRv2 led on people (51.08%), buses (32.31%), and motorcycles (40.76%).
 
-**ACDC-only training**
+![ACDC test AP50–90 for each of the eight classes across all 11 configurations](docs/figures/per_class_ap50_90.png)
 
-![Per-class AP50–90 for plain, augmented, and image-adaptive YOLO12m trained on ACDC](docs/figures/acdc_only_per_class_ap.png)
-
-**BDD100K training followed by ACDC fine-tuning**
-
-![Per-class AP50–90 for the same three detectors trained on BDD100K and fine-tuned on ACDC](docs/figures/bdd100k_acdc_per_class_ap.png)
-
-Cars had the highest AP in all six runs, at approximately 70–77%. With the full pipeline, IA-YOLO12m led on trucks at about 54% AP, ahead of augmented YOLO12m (46%) and plain YOLO12m (43%).
-
-Bicycle detection illustrates how the effect of augmentation varied with the training data. With ACDC-only training, plain YOLO12m reached about 27% bicycle AP and augmented YOLO12m reached about 16%. With the full pipeline, all three detectors scored around 21–22% on bicycles.
+| Training data | Detector and strategy | Person | Rider | Car | Truck | Bus | Train | Motorcycle | Bicycle |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ACDC only | YOLO12m Baseline | 45.44 | 16.45 | 70.09 | 41.22 | 26.95 | 18.49 | 33.22 | **27.32** |
+| ACDC only | YOLO12m Augmented | 44.68 | 15.38 | 70.92 | 37.74 | 27.35 | 24.27 | 29.42 | 15.66 |
+| ACDC only | IA-YOLO12m Baseline | 45.78 | 13.95 | 70.90 | 36.89 | 27.34 | 30.24 | 30.03 | 19.04 |
+| BDD100K → ACDC | YOLO12m Baseline | 45.77 | 19.56 | 73.95 | 42.59 | 20.54 | 24.44 | 30.78 | 21.21 |
+| BDD100K → ACDC | YOLO12m Augmented | 47.32 | **25.02** | 75.87 | 46.02 | 30.26 | 24.05 | 35.94 | 22.41 |
+| BDD100K → ACDC | YOLO12m OneRestore | 45.38 | 24.72 | 74.56 | 46.34 | 24.33 | 20.87 | 32.56 | 20.80 |
+| BDD100K → ACDC | YOLO12m OneRestore + Augmented | 49.31 | 23.09 | **77.94** | 50.26 | 20.79 | 21.16 | 35.32 | 23.49 |
+| BDD100K → ACDC | IA-YOLO12m Baseline | 48.29 | 21.35 | 77.46 | **54.18** | 20.67 | 20.55 | 34.87 | 21.87 |
+| BDD100K → ACDC | IA-YOLO12m Augmented | 48.35 | 20.19 | 76.78 | 50.90 | 26.19 | 23.74 | 34.13 | 23.07 |
+| BDD100K → ACDC | RT-DETRv2 Baseline | 50.21 | 23.32 | 75.70 | 48.43 | 30.64 | **34.14** | 37.98 | 21.42 |
+| BDD100K → ACDC | RT-DETRv2 Augmented | **51.08** | 24.78 | 76.06 | 48.57 | **32.31** | 31.53 | **40.76** | 22.59 |
 
 ## Datasets
 
@@ -133,44 +168,60 @@ Preview intervals are measured in epochs. `preview_every` controls IA-YOLO previ
 
 | Training pipeline | Strategy | YOLO12m | IA-YOLO12m | RT-DETRv2 |
 | --- | --- | --- | --- | --- |
-| ACDC only | Baseline | Complete | Complete | Planned |
-| ACDC only | Augmentation | Complete | Planned | Planned |
-| ACDC only | OneRestore | Planned | Planned | Planned |
-| ACDC only | OneRestore + Augmentation | Planned | Planned | Planned |
-| BDD100K → ACDC | Baseline | Complete (rerun in progress) | Complete (rerun in progress) | In progress |
-| BDD100K → ACDC | Augmentation | Complete (rerun in progress) | In progress | In progress |
-| BDD100K → ACDC | OneRestore | Planned | Planned | Planned |
-| BDD100K → ACDC | OneRestore + Augmentation | Planned | Planned | Planned |
+| ACDC only | Baseline | Complete | Complete | In progress |
+| ACDC only | Augmentation | Complete | In progress | In progress |
+| ACDC only | OneRestore | In progress | In progress | In progress |
+| ACDC only | OneRestore + Augmentation | In progress | In progress | In progress |
+| BDD100K → ACDC | Baseline | Complete | Complete | Complete |
+| BDD100K → ACDC | Augmentation | Complete | Complete | Complete |
+| BDD100K → ACDC | OneRestore | Complete | In progress | In progress |
+| BDD100K → ACDC | OneRestore + Augmentation | Complete | In progress | In progress |
 
 ## File Structure
 
+Use `scripts/` to run the pipeline and `configs/` to select experiments. The detector implementations, dataset readers, and training loops live in `src/`.
+
 ```text
-configs/
-    experiments.json                 Shared settings and per-experiment overrides
-    comparisons.json                 Named run folders for evaluation comparisons
-data/
-    BDD100k/                         Original BDD100K images and detection labels
-    ACDC/                            Original ACDC images and detection labels
-    BDD100K_YOLO/                    Exported BDD100K train and validation splits
-    ACDC_YOLO/                       Exported ACDC splits and test crowd annotations
-src/datasets/BDD100k_dataset.py             BDD100K annotation reader and class mapping
-src/datasets/acdc_dataset.py                ACDC annotation reader
-src/constants.py                            Dataset paths and shared class definitions
-scripts/preprocess.py                       Split preparation and YOLO-format export
-scripts/run.py                              Experiment selection and two-stage training
-src/training/train.py                       Dispatch to the selected detector trainer
-src/training/train_YOLO.py                  Plain YOLO and IA-YOLO training
-src/models/IA_YOLO.py                       IA-YOLO model and trainer
-src/models/image_adaptive_neural_network.py Learned image adjustments
-src/training/image_adjustment_previews.py   Adjustment previews and filter settings
-src/training/train_ViT.py                   RT-DETRv2 training and validation
-scripts/evaluate.py                         Held-out ACDC evaluation for one checkpoint
-scripts/compare.py                          Cross-run tables and figures
-notebooks/IA_YOLO12_Pilot.ipynb      Initial IA-YOLO pilot notebook
-requirements.txt                     Detector dependencies
-requirements_onerestore_prep.txt          Additional dependencies for packaging OneRestore
-runs/                                Generated checkpoints, logs, and evaluations
-comparisons/                         Generated comparison tables and figures
+.
+├── configs/
+│   ├── experiments.json                   # Training settings and experiment definitions
+│   └── comparisons.json                   # Named runs to compare
+├── scripts/
+│   ├── preprocess.py                      # Export datasets in YOLO format
+│   ├── prepare_onerestore.py              # Package the pretrained restoration model
+│   ├── run.py                             # Train or resume an experiment
+│   ├── evaluate.py                        # Measure held-out accuracy and latency
+│   └── compare.py                         # Generate cross-run tables and figures
+├── src/
+│   ├── datasets/
+│   │   ├── acdc_dataset.py
+│   │   ├── BDD100k_dataset.py
+│   │   └── restored_training_data.py      # Prepare restored training and validation images
+│   ├── models/
+│   │   ├── IA_YOLO.py
+│   │   ├── image_adaptive_neural_network.py
+│   │   └── onerestore.py
+│   ├── training/
+│   │   ├── train.py                       # Select the detector trainer
+│   │   ├── train_YOLO.py                  # YOLO12 and IA-YOLO12
+│   │   ├── train_ViT.py                   # RT-DETRv2
+│   │   └── image_adjustment_previews.py
+│   ├── constants.py                       # Dataset locations and class definitions
+│   └── utils.py                           # Configuration loading
+├── data/
+│   ├── ACDC/                              # Original images and annotations
+│   ├── BDD100k/
+│   ├── ACDC_YOLO/                         # Generated train, validation, and test splits
+│   └── BDD100K_YOLO/                      # Generated train and validation splits
+├── pretrained_weights/                    # Local initial detector and restoration weights
+├── OneRestore/                            # Optional upstream checkout for model preparation
+├── runs/                                  # Per-run checkpoints, logs, and evaluation metrics
+├── comparisons/                           # Generated cross-run tables and figures
+├── docs/figures/                          # Figures displayed in this README
+├── notebooks/
+│   └── IA_YOLO12_Pilot.ipynb
+├── requirements.txt                       # Detector dependencies
+└── requirements_onerestore_prep.txt       # Additional OneRestore preparation dependencies
 ```
 
 ## Dependency Installation
@@ -198,7 +249,7 @@ python -m scripts.preprocess
 
 ### Run the experiments
 
-Train all six configurations, or pass experiment names to run a subset:
+Train all configured experiments, or pass experiment names to run a subset:
 
 ```powershell
 python -m scripts.run --all
@@ -226,7 +277,7 @@ Settings in `configs/experiments.json` apply to all models unless an experiment 
 | Maximum epochs | 30 | 100 |
 | Early-stopping patience | 5 | 10 |
 
-All six configurations use AdamW, an initial configured learning rate of 0.0001, a nominal batch size of 64, three warmup epochs, and seed 8. The shared `compute_training_map` setting defaults to `false`. Set it to `true` for an experiment to score the training images after each epoch.
+The configurations use AdamW, an initial configured learning rate of 0.0001, a nominal batch size of 64, three warmup epochs, and seed 8. The shared `compute_training_map` setting defaults to `false`. Set it to `true` for an experiment to score the training images after each epoch. This will significantly increase training time.
 
 ## Testing, Figures, and Metrics
 
