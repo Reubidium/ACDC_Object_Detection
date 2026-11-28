@@ -287,7 +287,7 @@ Preview intervals are measured in epochs. `preview_every` controls IA-YOLO previ
 
 ### Experiment status
 
-| Training pipeline | Strategy | YOLO12m | IA-YOLO12m | RT-DETRv2 |
+| Training pipeline | Strategy | YOLO12m | IA-YOLO12m | RT-DETRv2-S |
 | --- | --- | --- | --- | --- |
 | ACDC only | Baseline | Complete | Complete | Complete (Comparison Pending) |
 | ACDC only | Augmentation | Complete | Open | Open |
