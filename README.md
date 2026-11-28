@@ -6,6 +6,108 @@ This project compares how accurately and quickly YOLO12m, image-adaptive YOLO12m
 
 The planned experiments compare each detector under four strategies: baseline training, augmentation, OneRestore image restoration, and OneRestore image restoration with augmentation. We evaluate completed runs on the same 406 held-out ACDC images and report detection accuracy overall, by weather condition, and by object class. We also measure end-to-end latency one image at a time, including restoration when enabled, to assess how much processing time each accuracy gain costs.
 
+## Quick Instructions
+
+Run the commands below from the repository root. The example used below runs **IA-YOLO12m with augmentation on ACDC only** from [configs/experiments.json](configs/experiments.json). You can substitute any experiment name from [configs/experiments.json](configs/experiments.json).
+
+1. **Download and arrange the datasets.**
+
+    **BDD100K**
+    
+    1. Open the [Hugging Face dataset files](https://huggingface.co/datasets/Novacrantz/Adverse_Weather_Object_Detection/tree/main). Download `bdd100k_images_100k.zip`, `bdd100k_labels_images_train.json`, and `bdd100k_labels_images_val.json`.
+    
+    2. Extract the ZIP and locate the `100k/` folder containing `train/`, `val/`, and `test/`. Create `data/BDD100k/images/` and move `train/` and `val/` directly into it. You may discard the extracted `test/` folder to save space. BDD100K keeps its test bounding-box annotations private, so this project uses only its training and validation splits.
+    
+    3. Create `data/BDD100k/labels/` and move both downloaded JSON files into it, keeping their original filenames.
+    
+    **ACDC**
+    
+    1. Open the [Hugging Face dataset files](https://huggingface.co/datasets/Novacrantz/Adverse_Weather_Object_Detection/tree/main) and download the adverse-condition images (`rgb_anon_trainvaltest.zip`) and object-detection annotations (`gt_detection_trainval.zip`).
+    
+    2. Extract `rgb_anon_trainvaltest.zip`, locate the inner `rgb_anon/` folder, and move it directly into `data/ACDC/`. Keep its weather and sequence folders intact.
+    
+    3. Extract `gt_detection_trainval.zip` and move its inner `gt_detection/` folder directly into `data/ACDC/`. Check the resulting layout below.
+
+    ```text
+    data/
+    ├── ACDC/
+    │   ├── rgb_anon/
+    │   │   ├── fog/
+    │   │   │   ├── train/<sequence>/*_rgb_anon.png
+    │   │   │   └── val/<sequence>/*_rgb_anon.png
+    │   │   ├── night/    (same layout as fog/)
+    │   │   ├── rain/     (same layout as fog/)
+    │   │   └── snow/     (same layout as fog/)
+    │   └── gt_detection/
+    │       ├── instancesonly_train_gt_detection.json
+    │       └── instancesonly_val_gt_detection.json
+    └── BDD100k/
+        ├── images/
+        │   ├── train/*.jpg
+        │   └── val/*.jpg
+        └── labels/
+            ├── bdd100k_labels_images_train.json
+            └── bdd100k_labels_images_val.json
+    ```
+
+2. **Set up the environment.** On a Windows PC that supports CUDA and runs an NVIDIA GPU, open PowerShell and run:
+
+    ```powershell
+    py -3.12 -m venv .venv
+    .\.venv\Scripts\Activate.ps1
+    python -m pip install --upgrade pip
+    python -m pip install -r requirements.txt
+    ```
+
+3. **Process the datasets once.** 
+
+    To process ACDC and create its YOLO directory, run:
+    ```powershell
+    python -m scripts.preprocess --dataset acdc
+    ```
+    
+    For two-stage experiments, to process BDD100K and create its YOLO directory, run:
+    ```powershell
+    python -m scripts.preprocess --dataset bdd100k
+    ```
+  
+    Refer to [Prepare the datasets](#prepare-the-datasets) for additional information.
+
+4. **Prepare OneRestore once (image restoration experiments only).** Skip to step 5 for baseline or augmentation-only runs.
+
+    1. From the project root, clone the upstream repository:
+
+        ```powershell
+        git clone https://github.com/gy65896/OneRestore.git OneRestore/
+        ```
+
+    2. Download `embedder_model.tar` and `onerestore_cdd-11.tar` from the [OneRestore weights page](https://huggingface.co/gy65896/OneRestore/tree/main). Place both files in `OneRestore/ckpts/`, creating the folder if needed. Leave both archives intact.
+    
+    3. With the environment from step 2 active, run:
+
+        ```powershell
+        python -m pip install -r requirements_onerestore_prep.txt
+        python -m scripts.prepare_onerestore OneRestore
+        ```
+
+      This creates `pretrained_weights/onerestore.pt`. In step 5, choose a restoration configuration such as `ia_yolo_restored_augmented_acdc_only`. The first run restores the training and validation images for each dataset it uses and saves them to disk. Depending on your GPU, restoration can take several hours. Allow approximately 95 GB of additional disk space for BDD100K and 5 GB for ACDC. Later runs with the same dataset and restoration settings can reuse the saved images.
+
+5. **Choose and train an experiment.** This command trains just the example **IA-YOLO12m with augmentation on ACDC only** configuration:
+
+    ```powershell
+    python -m scripts.run ia_yolo_augmented_acdc_only
+    ```
+
+6. **Evaluate the trained detector.** Replace `<timestamp>` with the folder name printed during training. Pass the top-level ACDC run folder, including for two-stage runs:
+
+    ```powershell
+    python -m scripts.evaluate "runs/ia_yolo_augmented_acdc_only/<timestamp>"
+    ```
+
+    The run’s `evaluation/` folder contains `average_precision.csv` for detection scores and `latency.csv` for timing.
+
+7. **Compare experiments.** After evaluating at least two runs, set the `runs` entries in [configs/comparisons.json](configs/comparisons.json) to their timestamped folders. Run `python -m scripts.compare` to generate tables and figures under `comparisons/`. See the [comparison JSON example](#generate-comparison-figures).
+
 ## Results
 
 This covers 11 completed configurations evaluated on the same 406 held-out ACDC images. Overall and weather scores are mAP50–90 (%). Class scores are AP50–90 (%). Bold values mark the highest score in each accuracy column and the lowest mean latency.
@@ -212,7 +314,9 @@ Use `scripts/` to run the pipeline and `configs/` to select experiments. The det
 │   ├── ACDC/                              # Original images and annotations
 │   ├── BDD100k/
 │   ├── ACDC_YOLO/                         # Generated train, validation, and test splits
-│   └── BDD100K_YOLO/                      # Generated train and validation splits
+│   ├── ACDC_YOLO_restored/<hash>/         # OneRestore training and validation cache
+│   ├── BDD100K_YOLO/                      # Generated train and validation splits
+│   └── BDD100K_YOLO_restored/<hash>/      # OneRestore training and validation cache
 ├── pretrained_weights/                    # Local initial detector and restoration weights
 ├── OneRestore/                            # Optional upstream checkout for model preparation
 ├── runs/                                  # Per-run checkpoints, logs, and evaluation metrics
