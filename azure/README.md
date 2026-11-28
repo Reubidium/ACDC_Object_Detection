@@ -1,10 +1,112 @@
 # Train on Azure Machine Learning
 
+## 40,000-image BDD-to-ACDC job
+
+The current two-stage workflow uses **40,000 selected official BDD training
+images**, all **10,000 official BDD validation images**, then ACDC-only adaptation
+(1,280 train / 320 validation / 406 held out). It keeps RT-DETRv2-R18, 960 pixels,
+EMA, batch 4/effective 16, warmup plus cosine decay, and the current augmentations.
+Maximum epochs are **20 BDD + 15 ACDC**, with early stopping. Dataset selection is
+deterministic and recorded in `data/RTDETR_TWO_STAGE_40K/BDD/selection.json`.
+
+From the repository root, prepare and check the upload folder:
+
+```powershell
+.\.venv\Scripts\python.exe -u -m src.prepare_two_stage
+.\.venv\Scripts\python.exe -m src.two_stage --validate-only
+```
+
+The folder is already prepared on this PC. The raw 100,000-image BDD download
+and the old pooled export are not needed for this job. Both stage folders,
+their YAML files, labels, and JSON manifests must remain together.
+
+For a fresh Azure run, use [two_stage_40k.yml](two_stage_40k.yml). Before submitting,
+check that `compute: azureml:gpu-test` names your T4 cluster and
+`environment: azureml:acdc-object-detection:1` names your registered environment.
+The environment definition is [environment.yml](environment.yml); register it
+if needed with `az ml environment create -f azure/environment.yml -g my-ml-project -w my-ml-workspace`.
+After installing/signing into Azure CLI as described below, submit with:
+
+```powershell
+az ml job create --file azure/two_stage_40k.yml --resource-group my-ml-project --workspace-name my-ml-workspace
+```
+
+The dataset input's local path is relative to the job YAML. Submission uploads
+`data/RTDETR_TWO_STAGE_40K` as a separate data input, then downloads it onto the
+compute node before training. `.amlignore` excludes datasets and local runs from
+the code snapshot. For repeated jobs, you can replace the dataset path with a
+registered asset such as `azureml:bdd40k-acdc:1` after registering that same folder.
+This job uses physical batch 4 directly; it does not run the old mixed-data benchmark.
+
+**The Azure timeout is 48 hours.** Azure cancels at that limit even if training
+has not finished; completing all 20+15 epochs within that time is not guaranteed.
+Upload, queue, and environment preparation also affect the time until results
+are available. The local job has epoch limits and no wall-clock timeout.
+
+### Checkpoints and continuation
+
+The `runs` output is mounted while training. Each completed training-and-validation
+epoch copies model weights, optimizer/scheduler/scaler/EMA state, configuration,
+and CSV into a new snapshot folder. A `COMPLETE.json` marker is written last.
+The previous completed snapshots remain available during subsequent saves.
+Canceling mid-epoch or mid-copy resumes from the latest valid completed snapshot;
+the unfinished epoch is repeated. Before the first snapshot completes, there is
+no saved epoch to resume. All snapshots are retained, using several GB over a run.
+
+For continuation, copy [two_stage_40k_resume.yml](two_stage_40k_resume.yml) and set
+`inputs.previous_run.path` to the old job's output:
+
+```yaml
+path: azureml://jobs/YOUR_PREVIOUS_JOB_NAME/outputs/runs
+```
+
+To continue the current local trial on Azure instead, use this value in your copy:
+
+```yaml
+path: ../outputs/bdd40k_to_acdc_20261128_004507
+```
+
+That directory must contain `pipeline.json` and at least one completed snapshot
+to preserve training progress. Azure uploads it as a separate input. Keep the
+dataset input unchanged: restore checks the original dataset selection. Then submit:
+
+```powershell
+az ml job create --file azure/two_stage_40k_resume.yml --resource-group my-ml-project --workspace-name my-ml-workspace
+```
+
+Resume rewrites Windows/Linux paths, preserves training state, and proceeds to
+ACDC automatically after the BDD stage. It also republishes completed stages into
+the new job's output so another continuation remains possible.
+
+Azure references: [command job settings and timeout](https://learn.microsoft.com/en-us/azure/machine-learning/reference-yaml-job-command?view=azureml-api-2),
+[data input/output modes](https://learn.microsoft.com/en-us/azure/machine-learning/how-to-read-write-data-v2?view=azureml-api-2),
+and [named job-output URI syntax](https://learn.microsoft.com/en-us/azure/machine-learning/how-to-manage-models?view=azureml-api-2#job-output).
+
+To restore downloaded Azure output locally:
+
+```powershell
+.\.venv\Scripts\python.exe -u -m src.two_stage --restore-from path/to/downloaded/runs --data-dir data/RTDETR_TWO_STAGE_40K --output-dir outputs/restored_bdd40k_run
+```
+
+Use a separate output folder when restoring. These files are prepared for later
+submission; the 40k job has not been submitted to Azure. The sections below describe
+the older pooled ACDC+BDD job (`azure/job.yml`) and general account/tool setup.
+
+## Older pooled ACDC + BDD job
+
 Use this when the local Quadro P4000 is too slow for the full ACDC + BDD100K export
 (`data/ACDC_BDD_FULL_YOLO`, about 32.6k train images). Visual Studio Enterprise usually
 gives you monthly Azure credit; the training itself runs in [Azure Machine Learning](https://ml.azure.com).
 
 ## 1. Portal checklist (do this first)
+
+The current `azure/job.yml` benchmarks physical batches 4 and 8 on the GPU, then starts
+plain RT-DETRv2-R18 at 960 using the faster successful batch (effective batch 16).
+Both benchmark candidates are short training runs whose weights are discarded.
+The full registered ACDC + BDD training asset is retained. ACDC validation selects
+checkpoints every epoch; BDD validation runs every five epochs and is logged separately.
+Benchmark results and completed training epochs are saved to the mounted `runs` output.
+Submit a new job to use these changes; they do not modify an already-running Azure job.
 
 Open [ml.azure.com](https://ml.azure.com) and sign in with the same Microsoft account as your
 Visual Studio Enterprise license.
@@ -116,8 +218,9 @@ The default command is a **3-epoch smoke test** at image size 960. For a real ru
 az ml job create --file azure/job.yml --resource-group $rg --workspace-name $ws
 ```
 
-The CLI prints a studio URL. Open it to watch logs. When the job finishes, download the `runs`
-output (the job mounts it as `${{outputs.runs}}`) from the job page → Outputs + logs, or:
+The CLI prints a studio URL. Open it to watch logs. Each finished epoch is copied to the `runs`
+output while training is still going, so canceling the job keeps that epoch. Download it from the
+job page → Outputs + logs, or:
 
 ```powershell
 az ml job download --name <job-name> --resource-group $rg --workspace-name $ws --download-path downloads

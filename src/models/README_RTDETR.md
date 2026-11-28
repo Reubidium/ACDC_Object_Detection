@@ -1,7 +1,140 @@
 # RT-DETRv2 (ViT baseline)
 
-The transformer baseline for the ACDC adverse-weather detection project. It is trained and evaluated on the
-same exported images, split and metrics as the YOLO models, so the numbers are directly comparable.
+The transformer detector for the ACDC adverse-weather detection project.
+The current workflow trains on 40,000 selected BDD images, then fine-tunes on ACDC
+at 960 pixels, without the adaptive front end or scale enlargement. Stage 1 selects
+checkpoints on BDD validation; stage 2 selects them on ACDC validation.
+Historical pooled validation results are not directly comparable with these ACDC-only scores.
+
+## Current faster training setup
+
+### BDD pretraining followed by ACDC-only fine-tuning
+
+The separate `configs/rtdetr_two_stage.yaml` workflow trains the full RT-DETRv2-R18
+detector on BDD, then transfers every learned weight (including the ResNet backbone
+and the eight class heads) into an ACDC-only run. BDD is training data, not an
+architecture. Both stages fine-tune all model parameters.
+
+Prepare the stage datasets once:
+
+```text
+python -u -m src.prepare_two_stage
+```
+
+This creates `data/RTDETR_TWO_STAGE_40K/BDD/ACDC.yaml` with 40,000 selected official BDD train
+and all 10,000 official validation images. The seed-8 selection contains 14,000
+night, 5,000 rain, 5,000 snow, 130 fog, and 15,870 other-condition images. Within
+groups, weighted sampling favors images with less common classes. Clear/daytime
+and negative images remain eligible. IDs and a hash are saved in `BDD/selection.json`. BDD test
+images are not used. Existing label discovery chooses the available detection labels.
+Only the eight classes shared with ACDC are exported, with the same class IDs.
+Original JPEGs are hard-linked where possible, otherwise copied without re-encoding.
+Do not edit exported image bytes: hard links share their contents with the originals.
+The ACDC export contains 1,280 training, 320 validation, and 406 held-out evaluation
+images, preserving this project's seed-8 weather-stratified 80/20 split. It contains
+no BDD images. No existing dataset or historical run is overwritten.
+
+Start both stages in sequence:
+
+```text
+python -u -m src.two_stage --output-dir outputs/my_bdd40k_run
+```
+
+Stage 1 starts from COCO-pretrained `PekingU/rtdetr_v2_r18vd`, with up to 20 epochs,
+patience 8, detector/backbone learning rates `1e-4`/`1e-5`, and 2,000 warmup updates.
+Its full official BDD validation split selects the best checkpoint each epoch.
+Stage 2 automatically loads that best checkpoint, creates a fresh optimizer and
+schedule, and trains only on ACDC for up to 15 epochs (patience 5), with rates
+`1e-5`/`1e-6` and 80 warmup updates. ACDC validation selects its best model.
+Both stages use 960 pixels, batch 4 (effective 16), cosine decay to 10% of peak,
+horizontal flips and mild night/rain color jitter; scale jitter and adaptive filters
+are off. Stage 2 is a new fine-tuning run, not a resume of BDD's optimizer state.
+
+EMA is enabled in both stage configs and in the single-stage RT-DETR experiment:
+`use_ema: true`, `ema_decay: 0.9999`, `ema_warmup_updates: 2000`.
+Its decay ramps up over successful optimizer updates. It updates once per optimizer
+step, after accumulation, and skips AMP-overflow updates. Validation, patience, and
+`best_model` use the averaged detector. `last_model` retains the raw training weights;
+`last_model/training_state.pt` additionally saves EMA weights, update count, decay,
+and warmup so both models resume together. Thus stage 2 initializes from stage 1's
+best EMA detector, then starts a fresh EMA history. Averaging adds an extra model
+copy in memory and a small amount of computation per optimizer step.
+The Azure batch benchmark includes EMA's memory and update cost.
+Older saved configurations without `use_ema` continue without EMA. An EMA-enabled
+resume requires its EMA state; it does not silently start a new average mid-run.
+
+The runner prints `runs/bdd_to_acdc/<timestamp>/pipeline.json`. This records the
+stage run paths and snapshots their settings. Resume an interrupted pipeline with:
+
+```text
+python -u -m src.two_stage --resume runs/bdd_to_acdc/<timestamp>/pipeline.json --output-dir outputs/my_bdd40k_run
+```
+
+You can also adapt a completed `bdd_pretrain` run separately:
+
+```text
+python -u -m src.two_stage --bdd-run runs/bdd_pretrain/<timestamp>
+```
+
+These commands start GPU training. Dataset preparation alone does not launch it.
+Use `python -m src.two_stage --validate-only` to check file counts without training.
+
+The two-stage output contains a pipeline manifest and completed epoch snapshots
+with markers written after copying. Restore ignores partial snapshots and rewrites
+dataset/checkpoint paths for the new machine:
+
+```text
+python -u -m src.two_stage --restore-from outputs/my_bdd40k_run --data-dir data/RTDETR_TWO_STAGE_40K --output-dir outputs/restored_bdd40k_run
+```
+
+Restores repeat any unfinished epoch, preserving optimizer, scheduler, scaler and
+EMA state from the latest valid epoch. A first complete epoch is required for a
+resumable checkpoint. Use different source/destination output folders. The
+Azure job templates `azure/two_stage_40k.yml` and `azure/two_stage_40k_resume.yml`
+use mounted snapshots and a 48-hour cancellation limit. This limit does not
+guarantee the entire pipeline finishes within 48 hours. Local training has no
+wall-clock timeout.
+
+`configs/vit_baseline.yaml` overrides the shared defaults with `image_size: 960`,
+`batch_size: 4`, `image_adaptive: false`, `validation_source: acdc`,
+`bdd_validation_every: 5`, and augmentation `scale: 0.0`.
+The effective batch remains 16. Training keeps all exported ACDC and BDD images;
+the train/validation/test assignments are unchanged. Existing fog oversampling stays enabled.
+
+New runs use linear warmup for 2,000 optimizer updates followed by cosine decay.
+The detector peak learning rate is `1e-4`; the backbone peak is `1e-5`.
+Both groups share one multiplier, decaying to 10% of their peaks (`1e-5` and `1e-6`).
+The scheduler advances after successful optimizer updates, including gradient accumulation,
+and its state is saved in `training_state.pt`. `training.csv` records detector and backbone
+learning rates at the start of each epoch. Existing saved runs without the new optimizer
+settings retain their single learning rate, original warmup, and linear decay when resumed.
+Cosine warmup must be shorter than the total run; for tiny datasets or short smoke tests,
+lower `warmup_steps` in a separate config. These single-stage settings are separate
+from the BDD/ACDC pipeline configuration described above.
+
+ACDC validation runs every epoch and controls `best_model`, patience, `training.csv`,
+and the validation curve. BDD validation runs every fifth epoch and writes
+`bdd_validation.csv`; it never changes checkpoint selection. Exported names containing
+`_bdd_` identify BDD images. Older saved runs without `validation_source` still resume
+with pooled validation.
+
+On the Azure GPU, benchmark physical batches 4 and 8 and then train:
+
+```text
+python -u -m src.benchmark_rtdetr --config configs/vit_baseline.yaml --dataset-yaml data/ACDC_BDD_FULL_YOLO/ACDC.yaml --output-dir outputs --epochs 100 --train
+```
+
+Each candidate uses a fresh process and real training images at the configured resolution,
+with forward/backward passes, AMP, gradient clipping, AdamW, and effective batch 16.
+Two optimizer updates warm up the model; eight more measure throughput. Benchmark
+weights are discarded. The fastest successful candidate is passed to a fresh training run.
+The output directory contains `batch_benchmark.json` and separate candidate logs.
+An out-of-memory failure is isolated; if neither candidate succeeds, training does not start.
+A short benchmark is an estimate, not a guarantee that every crowded training batch fits.
+Omit `--train` to benchmark only. `azure/job.yml` runs this workflow automatically.
+
+The following reference tables describe the original baseline and checkpoint architecture;
+use the merged run `configuration.json` for the actual settings of a particular run.
 
 | | |
 |---|---|
@@ -91,8 +224,8 @@ These values come from the pretrained checkpoint's configuration and are not set
    bicycle. The classification heads change from 80 to 8 outputs, so Hugging Face prints a "MISMATCH" warning.
    This is expected.
 2. Copies the pretrained class rows that match by name into the new heads: person, car, truck, bus, train, bicycle,
-   and COCO's `motorbike` into `motorcycle`. This covers the encoder score head, every decoder class head and the
-   denoising class embeddings. `rider` has no COCO class and starts from scratch.
+   and COCO's `motorbike` into `motorcycle`. `rider` has no COCO class, so it starts from COCO's `person` row.
+   This covers the encoder score head, every decoder class head and the denoising class embeddings.
 3. Sets `eval_size` and `anchor_image_size` to `None`, so positions and anchors are built for the actual
    rectangular input (up to 1920 px wide) instead of a fixed 640 x 640.
 
@@ -112,8 +245,11 @@ These values come from the pretrained checkpoint's configuration and are not set
 - Each epoch trains on the train split, then computes validation mAP50-95 and mAP50 (torchmetrics, IoU 0.50 to 0.95).
 - The checkpoint with the best validation mAP50-95 is saved to `best_model/` (model and processor).
 - Every finished epoch also overwrites `last_model/` (weights, processor, and `training_state.pt` with
-  optimizer / scheduler / scaler / epoch). If a long run is interrupted after an epoch completes, use
-  `last_model/` to recover; `python -m src.evaluate` still loads `best_model` via `configuration.json`.
+  optimizer / scheduler / scaler / epoch). If a long run is interrupted after an epoch completes,
+  continue it with `python -m src.train --resume runs/rtdetr/<timestamp>`.
+  `--output-dir` copies each finished epoch to another folder. The Azure job points this at the
+  mounted runs output, so canceling the job keeps those checkpoints.
+  `python -m src.evaluate` still loads `best_model` via `configuration.json`.
 - Early stopping uses `patience` on validation mAP50-95.
 - Loss is scaled per accumulation window, so a final partial window does not over-weight its images.
 - Training stops with an error if the loss or the validation mAP becomes non-finite or undefined.
@@ -152,5 +288,6 @@ score threshold of 0.001, and reports mAP50-95, mAP50, mAP75 and recall overall,
 2. Train with `--dataset-yaml data/ACDC_BDD_YOLO/ACDC.yaml`, starting with `--epochs 3 --image-size 960` as a smoke test.
 3. Compare against the ACDC-only run with `python -m src.report runs/<a> runs/<b>`.
 
-Ideas not implemented yet: an image-adaptive front end for RT-DETR (as in IA-YOLO), a second training stage on
-ACDC only, and a larger backbone (`rtdetr_v2_r50vd`).
+`image_adaptive: true` on the `rtdetr` experiment trains `ImageAdaptiveCNN` jointly in front of the detector.
+Defog runs only on filenames that start with `fog_`. The front-end weights are saved as `ia_frontend.pt` beside
+the detector. Use the separate two-stage runner above for ACDC-only adaptation.

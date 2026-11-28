@@ -104,7 +104,11 @@ def eval_loop(loader, model, processor, metric, device):
     metric.reset()
     with torch.inference_mode():
         for batch in loader:
-            outputs = model(pixel_values=batch["pixel_values"].to(device, non_blocking=True))
+            pixels = batch["pixel_values"].to(device, non_blocking=True)
+            arguments = {"pixel_values": pixels}
+            if getattr(model, "ia_frontend", None) is not None and "fog" in batch:
+                arguments["fog_mask"] = batch["fog"].to(device, non_blocking=True)
+            outputs = model(**arguments)
             sizes = torch.stack([label["orig_size"] for label in batch["labels"]])
             predictions = processor.post_process_object_detection(
                 outputs, threshold=0.0, target_sizes=sizes.to(device)

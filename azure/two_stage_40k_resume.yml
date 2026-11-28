@@ -1,0 +1,33 @@
+# Replace REPLACE_PREVIOUS_JOB with a prior Azure job name before submission.
+# To continue the local trial instead, set previous_run.path to its local outputs folder.
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+type: command
+experiment_name: bdd40k-acdc-transfer
+display_name: rtdetr-bdd40k-acdc-resume
+code: ..
+environment: azureml:acdc-object-detection:1
+compute: azureml:gpu-test
+resources:
+  instance_count: 1
+limits:
+  timeout: 172800
+environment_variables:
+  PYTHONUNBUFFERED: '1'
+inputs:
+  dataset:
+    type: uri_folder
+    path: ../data/RTDETR_TWO_STAGE_40K
+    mode: download
+  previous_run:
+    type: uri_folder
+    path: azureml://jobs/REPLACE_PREVIOUS_JOB/outputs/runs
+    mode: download
+outputs:
+  runs:
+    type: uri_folder
+    mode: rw_mount
+command: >-
+  python -u -m src.two_stage
+  --data-dir ${{inputs.dataset}}
+  --restore-from ${{inputs.previous_run}}
+  --output-dir ${{outputs.runs}}

@@ -13,7 +13,7 @@ from PIL import Image
 import torch
 import yaml
 
-from .data import ACDC_WEATHERS
+from .data import ACDC_WEATHERS, dataset_root_from_yaml
 from .metrics import SCORE_THRESHOLD, compute_average_precision, format_average_precision, save_average_precision
 from .report import save_report
 from .utils import PROJECT_ROOT, select_device
@@ -26,7 +26,16 @@ def load_run_configuration(run_directory):
 
     checkpoint_path = configuration.get("best_checkpoint")
     if not checkpoint_path:
-        raise ValueError(f"No best checkpoint recorded in {configuration_path}. Finish training first.")
+        # Interrupted/in-progress RT-DETR runs save best_model each epoch, before
+        # the top-level configuration is finalized at the end of training.
+        saved_best = run_directory / "best_model"
+        if (configuration["settings"]["model"] == "rtdetr"
+                and (saved_best / "config.json").is_file()
+                and (saved_best / "model.safetensors").is_file()):
+            checkpoint_path = str(saved_best.resolve())
+            configuration["best_checkpoint"] = checkpoint_path
+        else:
+            raise ValueError(f"No best checkpoint recorded or saved in {configuration_path}.")
     checkpoint = Path(checkpoint_path)
     if not checkpoint.exists():
         raise FileNotFoundError(f"Best checkpoint not found at {checkpoint}")
@@ -41,7 +50,7 @@ def load_run_configuration(run_directory):
 def load_test_data(dataset_yaml):
     """Load the test images and convert exported YOLO labels to pixel corners."""
     dataset = yaml.safe_load(dataset_yaml.read_text(encoding="utf-8"))
-    dataset_root = dataset_yaml.parent / dataset.get("path", ".")
+    dataset_root = dataset_root_from_yaml(dataset_yaml, dataset)
     image_directory = dataset_root / dataset["test"]
     label_directory = image_directory.parent.parent / "labels" / image_directory.name
     class_names = dataset["names"]
@@ -151,29 +160,40 @@ def predict_yolo(checkpoint, dataset_yaml, settings, device, class_names):
 
 def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
     """Predict on the held-out images and return boxes in original image pixels."""
-    from transformers import RTDetrImageProcessor, RTDetrV2ForObjectDetection
+    from transformers import RTDetrImageProcessor
 
     from .data import RTDetrDataset
+    from .models.rtdetr import FRONTEND_WEIGHTS, prepare_rtdetr
 
     processor = RTDetrImageProcessor.from_pretrained(checkpoint, local_files_only=True)
-    model = RTDetrV2ForObjectDetection.from_pretrained(checkpoint, local_files_only=True)
-    model_class_names = {int(index): name for index, name in model.config.id2label.items()}
+    image_adaptive = (Path(checkpoint) / FRONTEND_WEIGHTS).is_file()
+    model = prepare_rtdetr(checkpoint, class_names, image_adaptive=image_adaptive)
+    detector = model.detector if image_adaptive else model
+    model_class_names = {int(index): name for index, name in detector.config.id2label.items()}
     if model_class_names != dict(enumerate(class_names)):
         raise ValueError("The saved RT-DETR class order does not match the dataset YAML.")
     model = model.to(device).eval()
     dataset = RTDetrDataset(image_paths[0].parent, processor, image_size)
 
     predictions = {}
-    for image_path in image_paths:
+    for image_index, image_path in enumerate(image_paths, 1):
         with Image.open(image_path) as original:
             original_width, original_height = original.size
         image, resized_width, resized_height = dataset._prepare_image(image_path)
+        # Same bottom/right multiple-of-32 canvas as training. Without it, FPN levels
+        # differ by one pixel and the encoder cannot concatenate them.
+        image = dataset.pad_bottom_right(image)
 
         # RT-DETR predicts against the padded canvas used during training.
         inputs = processor(images=image, do_resize=False, do_pad=False, return_tensors="pt")
         target_sizes = torch.tensor([[image.height, image.width]], device=device)
         with torch.inference_mode():
-            outputs = model(pixel_values=inputs["pixel_values"].to(device))
+            arguments = {"pixel_values": inputs["pixel_values"].to(device)}
+            if image_adaptive:
+                arguments["fog_mask"] = torch.tensor(
+                    [image_path.name.startswith("fog_")], device=device
+                )
+            outputs = model(**arguments)
             detections = processor.post_process_object_detection(
                 outputs, threshold=SCORE_THRESHOLD, target_sizes=target_sizes
             )[0]
@@ -188,6 +208,8 @@ def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
             "labels": detections["labels"].to(device="cpu", dtype=torch.int64)[valid],
             "scores": detections["scores"].to(device="cpu", dtype=torch.float32)[valid],
         }
+        if image_index == 1 or image_index % 50 == 0 or image_index == len(image_paths):
+            print(f"  Evaluated {image_index:,}/{len(image_paths):,} images", flush=True)
 
     return predictions
 

@@ -1,0 +1,15 @@
+# Code snapshot only. Job data inputs are uploaded or resolved separately.
+.git/
+.venv/
+.pytest_cache/
+.test-tmp*/
+data/
+runs/
+outputs/
+downloads/
+logs/
+**/__pycache__/
+*.zip
+*.pt
+*.ipynb
+.DS_Store

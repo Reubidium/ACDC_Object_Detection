@@ -1,11 +1,16 @@
 # Conda layer on top of the curated ACPT PyTorch image.
-# Keep this thin: torch/CUDA come from the image.
+# Python 3.12 is required by scipy 1.18 and transformers 5.22.
+# Torch is installed here because this file creates a new conda env.
 name: acdc-object-detection
 channels:
   - conda-forge
 dependencies:
+  - python=3.12
   - pip
   - pip:
+    - --extra-index-url https://download.pytorch.org/whl/cu126
+    - torch==2.8.0
+    - torchvision==0.23.0
     - ultralytics==8.4.173
     - transformers==5.22.2
     - torchmetrics==1.9.0

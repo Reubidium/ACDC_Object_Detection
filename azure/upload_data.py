@@ -22,9 +22,9 @@ from azure.identity import DeviceCodeCredential, InteractiveBrowserCredential
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PATH = PROJECT_ROOT / "data" / "ACDC_BDD_FULL_YOLO"
-DEFAULT_SUBSCRIPTION = "01350a73-d5b1-41e3-b165-0d675703dcb0"
-# Directory/tenant that owns the Visual Studio Enterprise subscription (from Azure error).
-DEFAULT_TENANT = "f4a02eb1-247d-4a21-ab57-044f03487981"
+DEFAULT_SUBSCRIPTION = "5ea85d4b-b53a-4a04-acf3-4cd1c9415034"
+# Filled in after login once we know which directory owns this subscription.
+DEFAULT_TENANT = None
 DEFAULT_LOGIN_HINT = "azuretesting72@gmail.com"
 DEFAULT_RESOURCE_GROUP = "my-ml-project"
 DEFAULT_WORKSPACE = "my-ml-workspace"
@@ -79,8 +79,9 @@ def main():
     args = parser.parse_args()
 
     data_path = args.path.resolve()
-    if not (data_path / "ACDC.yaml").is_file():
-        raise SystemExit(f"Missing {data_path / 'ACDC.yaml'}. Export the dataset first.")
+    two_stage = all((data_path / stage / 'ACDC.yaml').is_file() for stage in ('BDD', 'ACDC'))
+    if not (data_path / "ACDC.yaml").is_file() and not two_stage:
+        raise SystemExit(f"Missing dataset YAMLs under {data_path}. Export the dataset first.")
 
     def log(message):
         print(message, flush=True)
@@ -123,9 +124,9 @@ def main():
         type=AssetTypes.URI_FOLDER,
         name=args.name,
         version=args.version,
-        description="ACDC + full BDD100K adverse YOLO export (train/val/test).",
+        description=("BDD-to-ACDC two-stage datasets" if two_stage else "ACDC + BDD detection export"),
     )
-    log(f"Uploading {data_path} as data asset {args.name}:{args.version} (~19 GB)…")
+    log(f"Uploading {data_path} as data asset {args.name}:{args.version}…")
     created = client.data.create_or_update(asset)
     log(f"Done: azureml:{created.name}:{created.version}")
     log(f"Path reference for job.yml: azureml:{created.name}@latest")

@@ -159,9 +159,11 @@ def test_rtdetr_images_are_resized_and_padded_to_multiples_of_32(tmp_path):
 
     dataset = RTDetrDataset(folder, processor=None, image_size=100)
     image, width, height = dataset._prepare_image(folder / "fog_a.png")
+    padded = dataset.pad_bottom_right(image)
 
     assert (width, height) == (100, 50)  # long side scaled to image_size
-    assert image.size == (128, 64)  # padded on the bottom/right only
+    assert image.size == (100, 50)
+    assert padded.size == (128, 64)  # padded on the bottom/right only
     assert len(dataset) == 1
 
 

@@ -6,7 +6,7 @@ shared:
   train_split: 0.8
   image_size: 1920
   batch_size: 1
-  epochs: 100
+  epochs: 150
   patience: 20
   augmentation: false
   effective_batch_size: 16

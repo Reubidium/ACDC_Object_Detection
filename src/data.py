@@ -310,20 +310,25 @@ class BDD100KDetection:
     ``images/100k/<split>/`` (or ``100k/<split>/``) and the detection labels in
     ``det_<split>.json``, ``bdd100k_labels_images_<split>.json``, or one JSON per image
     in a ``<split>`` folder (see ``_find_label_file``). Only the classes shared with
-    ACDC are kept, and images are limited to fog/rain/snow/night. Provides the same
+    ACDC are kept, and images default to fog/rain/snow/night. Pass
+    ``include_all_conditions=True`` for BDD pretraining, including daytime/clear
+    and negative images. Provides the same
     ``records`` / ``__getitem__`` interface as ``ACDCDetection``.
     """
 
-    def __init__(self, root, image_set="train", max_per_condition=None, seed=8):
+    def __init__(self, root, image_set="train", max_per_condition=None, seed=8, include_all_conditions=False):
         if image_set not in ("train", "val"):
             raise ValueError("Use image_set='train' or 'val'; BDD100K test has no public labels.")
 
         root = Path(root).expanduser().resolve()
         entries, label_path = self.load_split_entries(root, image_set)
 
-        by_condition = {condition: [] for condition in CONDITIONS}
+        conditions = (*CONDITIONS, "other") if include_all_conditions else CONDITIONS
+        by_condition = {condition: [] for condition in conditions}
         for entry in entries:
             condition = bdd100k_condition(entry.get("attributes"))
+            if condition is None and include_all_conditions:
+                condition = "other"
             if condition is not None and "labels" in entry and entry.get("name"):
                 by_condition[condition].append(entry)
 
@@ -333,7 +338,7 @@ class BDD100KDetection:
         self.skipped_boxes = 0
         self.available_per_condition = {}
         image_index = None
-        for condition in CONDITIONS:
+        for condition in conditions:
             selected = sorted(by_condition[condition], key=lambda entry: entry["name"])
             self.available_per_condition[condition] = len(selected)
             random_generator.shuffle(selected)
@@ -780,11 +785,28 @@ def prepare_dataset(
 # ---------------------------------------------------------------------------
 
 
+def dataset_root_from_yaml(dataset_yaml, dataset):
+    """Resolve the dataset root from the YAML ``path`` field.
+
+    An absolute path is used when it exists, which is the local Windows export.
+    A path that does not exist on this machine, including a Windows drive path
+    inside an Azure download, falls back to the folder that contains the YAML.
+    """
+    dataset_yaml = Path(dataset_yaml).resolve()
+    candidate = Path(dataset.get("path", "."))
+    if candidate.is_absolute():
+        return candidate
+    joined = dataset_yaml.parent / candidate
+    if joined.exists():
+        return joined
+    return dataset_yaml.parent
+
+
 def read_rtdetr_dataset_config(dataset_yaml):
     """Resolve the exported train and validation splits and their class order."""
     dataset_yaml = Path(dataset_yaml).resolve()
     dataset = yaml.safe_load(dataset_yaml.read_text(encoding="utf-8"))
-    dataset_root = dataset_yaml.parent / dataset.get("path", ".")
+    dataset_root = dataset_root_from_yaml(dataset_yaml, dataset)
     names = dataset["names"]
     if isinstance(names, dict):
         names = {int(index): name for index, name in names.items()}
@@ -846,14 +868,35 @@ def fog_oversample_weights(image_paths, fog_oversample):
     ]
 
 
+def split_validation_sources(dataset):
+    """Separate exported validation images without changing any training/test split."""
+    from copy import copy
+
+    groups = {}
+    for source in ("acdc", "bdd"):
+        part = copy(dataset)
+        part.image_paths = [
+            path for path in dataset.image_paths
+            if ("_bdd_" in path.stem) == (source == "bdd")
+        ]
+        part._cached_images = None
+        groups[source] = part
+    if not groups["acdc"].image_paths:
+        raise ValueError("ACDC checkpoint selection requires ACDC validation images.")
+    return groups
+
+
 class RTDetrDataset:
     """Read the same exported PNGs and labels used by the YOLO trainers."""
 
     def __init__(self, image_directory, processor, image_size, augmentation=None):
         image_directory = Path(image_directory)
-        self.image_paths = sorted(image_directory.glob("*.png"))
+        self.image_paths = sorted(
+            path for path in image_directory.iterdir()
+            if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg"}
+        )
         if not self.image_paths:
-            raise ValueError(f"No exported PNGs found in {image_directory}. Run python -m src.data first.")
+            raise ValueError(f"No exported PNGs or JPEGs found in {image_directory}. Run python -m src.data first.")
         self.label_directory = image_directory.parent.parent / "labels" / image_directory.name
         self.processor = processor
         self.image_size = image_size
@@ -894,6 +937,20 @@ class RTDetrDataset:
         if image.size != (width, height):
             image = image.resize((width, height), Image.Resampling.BILINEAR)
         return image, width, height
+
+    @staticmethod
+    def pad_bottom_right(image):
+        """Pad the bottom and right so both sides are multiples of 32.
+
+        The hybrid encoder upsamples one feature map by 2 and concatenates it with the next.
+        Those maps only share a spatial size when the input is a multiple of 32. Padding on the
+        bottom and right does not move the image content, so box coordinates stay put.
+        """
+        width, height = image.size
+        padding = (0, 0, -width % 32, -height % 32)
+        if padding[2] or padding[3]:
+            image = ImageOps.expand(image, border=padding, fill=(114, 114, 114))
+        return image
 
     @staticmethod
     def _flip_left_right(image, annotations, width):
@@ -963,8 +1020,7 @@ class RTDetrDataset:
             image = self._maybe_color_jitter(image, image_path)
 
         # Bottom/right padding aligns the feature pyramid without shifting boxes.
-        padding = (0, 0, -width % 32, -height % 32)
-        image = ImageOps.expand(image, border=padding, fill=(114, 114, 114))
+        image = self.pad_bottom_right(image)
 
         encoded = self.processor(
             images=image,
@@ -973,7 +1029,11 @@ class RTDetrDataset:
             do_pad=False,
             return_tensors="pt",
         )
-        return {"pixel_values": encoded["pixel_values"][0], "labels": encoded["labels"][0]}
+        return {
+            "pixel_values": encoded["pixel_values"][0],
+            "labels": encoded["labels"][0],
+            "fog": weather_condition_from_filename(image_path) == "fog",
+        }
 
 
 def collate_rtdetr(examples):
@@ -1017,7 +1077,10 @@ def collate_rtdetr(examples):
                 label["size"] = torch.tensor([max_height, max_width], dtype=label["size"].dtype)
         labels.append(label)
 
-    return {"pixel_values": torch.stack(batched_images), "labels": labels}
+    batch = {"pixel_values": torch.stack(batched_images), "labels": labels}
+    if examples and all("fog" in example for example in examples):
+        batch["fog"] = torch.tensor([bool(example["fog"]) for example in examples])
+    return batch
 
 
 def main(argv=None):

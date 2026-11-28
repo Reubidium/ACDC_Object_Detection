@@ -4,22 +4,26 @@
 # Submit (after Azure CLI + ml extension are installed and logged in):
 #   az ml job create --file azure/job.yml --resource-group <rg> --workspace-name <ws>
 #
+# --output-dir is the mounted runs folder. Each finished epoch is copied there,
+# so canceling the job keeps best_model, last_model, and training.csv.
+#
 $schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
 type: command
 experiment_name: acdc-adverse-weather
-display_name: rtdetr-full-bdd-smoke
-description: RT-DETRv2 3-epoch smoke test on ACDC + full BDD100K adverse pool.
+display_name: rtdetr-960-t4
+description: Benchmark batches 4 and 8, then train plain RT-DETRv2-R18 at 960 with ACDC checkpoint selection.
 
 code: ..
-environment: azureml:acdc-object-detection@latest
-# Set to your Compute cluster name after it exists (e.g. gpu-cluster).
-compute: azureml:gpu-cluster
+environment: azureml:acdc-object-detection:1
+compute: azureml:gpu-test
+resources:
+  instance_count: 1
 
 inputs:
   dataset:
     type: uri_folder
-    path: azureml:acdc-bdd-full-yolo@latest
-    mode: ro_mount
+    path: azureml:acdc-bdd-full-yolo:1
+    mode: download
 
 outputs:
   runs:
@@ -27,11 +31,10 @@ outputs:
     mode: rw_mount
 
 command: >-
-  python -m src.train
+  python -u -m src.benchmark_rtdetr
   --config configs/vit_baseline.yaml
-  rtdetr
+  --experiment rtdetr
   --dataset-yaml ${{inputs.dataset}}/ACDC.yaml
-  --epochs 3
-  --image-size 960
-  && mkdir -p ${{outputs.runs}}
-  && cp -a runs/. ${{outputs.runs}}/
+  --epochs 100
+  --train
+  --output-dir ${{outputs.runs}}

@@ -6,7 +6,10 @@
 /data/ACDC_YOLO*/
 /data/ACDC_BDD_YOLO/
 /data/ACDC_BDD_FULL_YOLO/
+/data/RTDETR_TWO_STAGE/
+/data/RTDETR_TWO_STAGE_40K/
 /runs/
+/outputs/
 /downloads/
 
 # Downloaded archives and model checkpoints

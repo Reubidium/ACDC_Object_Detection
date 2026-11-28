@@ -8,7 +8,9 @@ import yaml
 from src.train import (
     create_yolo_training_arguments,
     get_yolo_augmentation_arguments,
+    mirror_run,
     read_training_settings,
+    resume_epoch,
     validate_batch_settings,
 )
 
@@ -76,6 +78,15 @@ def test_missing_config_is_reported(tmp_path):
         read_training_settings(tmp_path / "missing.yaml")
 
 
+def test_resume_epoch_continues_after_the_saved_epoch():
+    assert resume_epoch(10, 150) == 11
+
+
+def test_resume_epoch_rejects_a_finished_run():
+    with pytest.raises(ValueError, match="Cannot resume"):
+        resume_epoch(150, 150)
+
+
 @pytest.mark.parametrize(
     "batch_size, effective_batch_size",
     [(0, 16), (4, 2), (3, 16)],
@@ -115,3 +126,20 @@ def test_yolo_arguments_follow_the_config(tmp_path):
     assert arguments["amp"] is False  # AMP is only used on CUDA devices
     assert arguments["project"] == str(run_directory.parent)
     assert arguments["name"] == "run"
+
+
+def test_mirror_run_keeps_a_finished_epoch_elsewhere(tmp_path):
+    run_directory = tmp_path / "runs" / "rtdetr" / "2026-11-21_04-37-34_654276"
+    (run_directory / "best_model").mkdir(parents=True)
+    (run_directory / "best_model" / "model.safetensors").write_text("epoch-20", encoding="utf-8")
+    (run_directory / "training.csv").write_text("epoch,train_loss\n20,7.2\n", encoding="utf-8")
+
+    destination = mirror_run(run_directory, tmp_path / "output")
+
+    assert destination == tmp_path / "output" / "rtdetr" / "2026-11-21_04-37-34_654276"
+    assert (destination / "best_model" / "model.safetensors").read_text(encoding="utf-8") == "epoch-20"
+    (run_directory / "training.csv").write_text("epoch,train_loss\n20,7.2\n31,7.0\n", encoding="utf-8")
+    mirror_run(run_directory, tmp_path / "output")
+    assert "31,7.0" in (destination / "training.csv").read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="overlaps"):
+        mirror_run(run_directory, run_directory / "nested")

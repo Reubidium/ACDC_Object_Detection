@@ -1,6 +1,33 @@
 # Getting Started
 
+See [the experiment README](README_EXPERIMENTS.md) for the executed single-stage
+ACDC + BDD runs and the new BDD-to-ACDC two-stage workflow, including settings,
+recorded results, dataset splits, and training/resume commands.
+
 The purpose of this initial commit is to demonstrate the data pipeline from the ACDC images and annotations to YOLO training and validation in the pilot notebook. It trains a YOLOv12 detector with a learned brightness and contrast adjustment CNN, followed by a plain YOLOv12 baseline for comparison. The CNN will eventually get updates to do more complex adjustments to the images.
+
+## Recorded RT-DETR results
+
+Snapshot: 28 November 2026. Detailed settings, per-class/weather evaluation,
+training times, and local/Azure artifacts are in [README_EXPERIMENTS.md](README_EXPERIMENTS.md).
+
+| Run | Completed epochs | Best validation mAP50-95 | Validation set | Held-out ACDC mAP50-95 |
+|---|---:|---:|---|---:|
+| Local plain RT-DETR, 640 | 74 | 27.34% | Pooled ACDC + BDD | **24.00%** |
+| Local image-adaptive RT-DETR, 640 | 56 | 27.45% | Pooled ACDC + BDD | **25.27%** |
+| Azure image-adaptive RT-DETR, 1280 | 31; canceled during epoch 32 | 31.47% | Pooled ACDC + BDD | Unavailable: checkpoint needed |
+| Latest local plain RT-DETR, 960 | 20; stopped during epoch 21 to switch workflows | 31.14% | ACDC only | **27.82%** |
+
+These are detection AP scores, not classification accuracy. Pooled and ACDC-only
+validation scores are not directly comparable. The new BDD-to-ACDC two-stage
+workflow switched locally to **40,000 selected BDD training images -> ACDC** on
+28 November 2026; its BDD stage is running and results are pending. The plan is
+20 BDD epochs followed by 15 ACDC epochs, with early stopping. See the
+[Azure job instructions](azure/README.md#40000-image-bdd-to-acdc-job) to submit the same
+workflow later or continue from its completed local checkpoints.
+The adaptive 640 and plain 960 held-out scores were measured on 27 November 2026.
+The copied Azure folder contains logs and an epoch CSV, but no checkpoint weights
+for held-out evaluation; its validation score is already recorded in the table.
 
 ## Current Project structure
 

@@ -1,0 +1,30 @@
+# Submit later: az ml job create -f azure/two_stage_40k.yml -g my-ml-project -w my-ml-workspace
+# inputs.dataset is uploaded separately from the code snapshot.
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+type: command
+experiment_name: bdd40k-acdc-transfer
+display_name: rtdetr-bdd40k-acdc-960-ema
+description: Train on selected 40k BDD images for up to 20 epochs, then ACDC for 15 epochs.
+code: ..
+environment: azureml:acdc-object-detection:1
+compute: azureml:gpu-test
+resources:
+  instance_count: 1
+limits:
+  timeout: 172800  # Azure cancels the job at 48 hours; completed snapshots remain in outputs.
+environment_variables:
+  PYTHONUNBUFFERED: '1'
+inputs:
+  dataset:
+    type: uri_folder
+    path: ../data/RTDETR_TWO_STAGE_40K
+    mode: download
+outputs:
+  runs:
+    type: uri_folder
+    mode: rw_mount
+command: >-
+  python -u -m src.two_stage
+  --config configs/rtdetr_two_stage.yaml
+  --data-dir ${{inputs.dataset}}
+  --output-dir ${{outputs.runs}}
