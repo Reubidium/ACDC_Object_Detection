@@ -129,15 +129,15 @@ To see the arguments and options for any script in `scripts/`, add `--help` to i
 
 ## Results
 
-This covers 11 completed configurations evaluated on the same 406 held-out ACDC images. Overall and weather scores are mAP50–90 (%). Class scores are AP50–90 (%). Bold values mark the highest score in each accuracy column and the lowest mean latency.
+The comparison below covers 12 baseline and augmented configurations evaluated on the same 406 held-out ACDC images. Overall and weather scores are mAP50–90 (%). Class scores are AP50–90 (%). Bold values mark the highest score in each accuracy column and the lowest mean latency.
 
 Augmented RT-DETRv2 led overall (40.96%), followed by baseline RT-DETRv2 (40.23%). For YOLO12m, augmentation lowered overall mAP from 34.90% to 33.18% with ACDC-only training and raised it from 34.85% to 38.36% after BDD100K pretraining.
 
-![Overall ACDC test mAP50–90 ranked across all 11 configurations](docs/figures/overall_map50_90.png)
+![Overall ACDC test mAP50–90 ranked across all 12 configurations](docs/figures/overall_map50_90.png)
 
 ### Accuracy and latency
 
-Latency was measured one image at a time on an NVIDIA GeForce RTX 5080 after a 10-image warm-up, from a decoded RGB frame to final detections on the CPU. Timing includes OneRestore for the restoration runs. Baseline RT-DETRv2 was fastest at 38.01 ms/image. Adding OneRestore to baseline YOLO12m raised mAP from 34.85% to 36.19% and mean latency from 49.21 to 315.21 ms/image.
+Latency was measured one image at a time on an NVIDIA GeForce RTX 5080 after a 10-image warm-up, from a decoded RGB frame to final detections on the CPU. Baseline RT-DETRv2-S with BDD100K pretraining was fastest at 38.01 ms/image.
 
 ![Overall ACDC test mAP50–90 versus mean end-to-end latency](docs/figures/accuracy_latency.png)
 
@@ -146,18 +146,19 @@ Latency was measured one image at a time on an NVIDIA GeForce RTX 5080 after a 1
 | ACDC only | YOLO12m Baseline | 34.90 | 48.94 |
 | ACDC only | YOLO12m Augmented | 33.18 | 49.13 |
 | ACDC only | IA-YOLO12m Baseline | 34.27 | 53.39 |
+| ACDC only | IA-YOLO12m Augmented | 32.34 | 53.87 |
+| ACDC only | RT-DETRv2-S Baseline | 37.62 | 39.20 |
+| ACDC only | RT-DETRv2-S Augmented | 39.44 | 39.19 |
 | BDD100K → ACDC | YOLO12m Baseline | 34.85 | 49.21 |
 | BDD100K → ACDC | YOLO12m Augmented | 38.36 | 49.18 |
-| BDD100K → ACDC | YOLO12m OneRestore | 36.19 | 315.21 |
-| BDD100K → ACDC | YOLO12m OneRestore + Augmented | 37.67 | 316.73 |
 | BDD100K → ACDC | IA-YOLO12m Baseline | 37.40 | 53.41 |
 | BDD100K → ACDC | IA-YOLO12m Augmented | 37.92 | 53.41 |
-| BDD100K → ACDC | RT-DETRv2 Baseline | 40.23 | **38.01** |
-| BDD100K → ACDC | RT-DETRv2 Augmented | **40.96** | 40.01 |
+| BDD100K → ACDC | RT-DETRv2-S Baseline | 40.23 | **38.01** |
+| BDD100K → ACDC | RT-DETRv2-S Augmented | **40.96** | 40.01 |
 
 ### Detection accuracy by weather
 
-Baseline IA-YOLO12m led in fog (61.84%) and at night (31.74%). Augmented RT-DETRv2 led in rain (35.73%), and augmented YOLO12m led in snow (48.86%). All four weather leaders used BDD100K pretraining followed by ACDC fine-tuning.
+Baseline IA-YOLO12m led in fog (61.84%) and at night (31.74%). Augmented RT-DETRv2-S led in rain after BDD100K pretraining (35.73%) and in snow with ACDC-only training (49.51%).
 
 ![ACDC test mAP50–90 for each configuration in fog, night, rain, and snow](docs/figures/per_weather_map50_90.png)
 
@@ -166,34 +167,36 @@ Baseline IA-YOLO12m led in fog (61.84%) and at night (31.74%). Augmented RT-DETR
 | ACDC only | YOLO12m Baseline | 54.75 | 21.87 | 32.35 | 42.31 |
 | ACDC only | YOLO12m Augmented | 55.22 | 21.63 | 31.12 | 40.73 |
 | ACDC only | IA-YOLO12m Baseline | 53.17 | 27.30 | 28.25 | 40.42 |
+| ACDC only | IA-YOLO12m Augmented | 49.94 | 19.74 | 32.70 | 41.47 |
+| ACDC only | RT-DETRv2-S Baseline | 53.29 | 29.54 | 30.76 | 48.86 |
+| ACDC only | RT-DETRv2-S Augmented | 57.54 | 30.57 | 32.15 | **49.51** |
 | BDD100K → ACDC | YOLO12m Baseline | 54.53 | 28.02 | 29.14 | 43.46 |
-| BDD100K → ACDC | YOLO12m Augmented | 59.83 | 28.08 | 34.62 | **48.86** |
-| BDD100K → ACDC | YOLO12m OneRestore | 60.93 | 26.39 | 29.97 | 44.57 |
-| BDD100K → ACDC | YOLO12m OneRestore + Augmented | 58.78 | 30.79 | 30.60 | 45.47 |
+| BDD100K → ACDC | YOLO12m Augmented | 59.83 | 28.08 | 34.62 | 48.86 |
 | BDD100K → ACDC | IA-YOLO12m Baseline | **61.84** | **31.74** | 30.38 | 45.39 |
 | BDD100K → ACDC | IA-YOLO12m Augmented | 60.64 | 28.27 | 33.16 | 46.15 |
-| BDD100K → ACDC | RT-DETRv2 Baseline | 57.53 | 30.50 | 34.59 | 46.15 |
-| BDD100K → ACDC | RT-DETRv2 Augmented | 57.57 | 31.02 | **35.73** | 47.82 |
+| BDD100K → ACDC | RT-DETRv2-S Baseline | 57.53 | 30.50 | 34.59 | 46.15 |
+| BDD100K → ACDC | RT-DETRv2-S Augmented | 57.57 | 31.02 | **35.73** | 47.82 |
 
 ### Detection accuracy by class
 
-Cars had the highest class AP in every run. YOLO12m with OneRestore and augmentation reached the highest car AP (77.94%). Baseline IA-YOLO12m led on trucks (54.18%), while augmented RT-DETRv2 led on people (51.08%), buses (32.31%), and motorcycles (40.76%).
+Cars had the highest class AP in every run. Baseline IA-YOLO12m with BDD100K pretraining reached the highest car AP (77.46%). Baseline IA-YOLO12m led on trucks (54.18%), while augmented RT-DETRv2 led on people (51.08%), buses (32.31%), and motorcycles (40.76%).
 
-![ACDC test AP50–90 for each of the eight classes across all 11 configurations](docs/figures/per_class_ap50_90.png)
+![ACDC test AP50–90 for each of the eight classes across all 12 configurations](docs/figures/per_class_ap50_90.png)
 
 | Training data | Detector and strategy | Person | Rider | Car | Truck | Bus | Train | Motorcycle | Bicycle |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | ACDC only | YOLO12m Baseline | 45.44 | 16.45 | 70.09 | 41.22 | 26.95 | 18.49 | 33.22 | **27.32** |
 | ACDC only | YOLO12m Augmented | 44.68 | 15.38 | 70.92 | 37.74 | 27.35 | 24.27 | 29.42 | 15.66 |
 | ACDC only | IA-YOLO12m Baseline | 45.78 | 13.95 | 70.90 | 36.89 | 27.34 | 30.24 | 30.03 | 19.04 |
+| ACDC only | IA-YOLO12m Augmented | 44.36 | 16.29 | 70.95 | 38.29 | 25.71 | 13.64 | 28.81 | 20.68 |
+| ACDC only | RT-DETRv2-S Baseline | 46.93 | 19.84 | 72.24 | 47.88 | 25.99 | 27.29 | 35.20 | 25.62 |
+| ACDC only | RT-DETRv2-S Augmented | 49.69 | 18.08 | 72.42 | 45.15 | 29.86 | **40.60** | 37.50 | 22.25 |
 | BDD100K → ACDC | YOLO12m Baseline | 45.77 | 19.56 | 73.95 | 42.59 | 20.54 | 24.44 | 30.78 | 21.21 |
 | BDD100K → ACDC | YOLO12m Augmented | 47.32 | **25.02** | 75.87 | 46.02 | 30.26 | 24.05 | 35.94 | 22.41 |
-| BDD100K → ACDC | YOLO12m OneRestore | 45.38 | 24.72 | 74.56 | 46.34 | 24.33 | 20.87 | 32.56 | 20.80 |
-| BDD100K → ACDC | YOLO12m OneRestore + Augmented | 49.31 | 23.09 | **77.94** | 50.26 | 20.79 | 21.16 | 35.32 | 23.49 |
-| BDD100K → ACDC | IA-YOLO12m Baseline | 48.29 | 21.35 | 77.46 | **54.18** | 20.67 | 20.55 | 34.87 | 21.87 |
+| BDD100K → ACDC | IA-YOLO12m Baseline | 48.29 | 21.35 | **77.46** | **54.18** | 20.67 | 20.55 | 34.87 | 21.87 |
 | BDD100K → ACDC | IA-YOLO12m Augmented | 48.35 | 20.19 | 76.78 | 50.90 | 26.19 | 23.74 | 34.13 | 23.07 |
-| BDD100K → ACDC | RT-DETRv2 Baseline | 50.21 | 23.32 | 75.70 | 48.43 | 30.64 | **34.14** | 37.98 | 21.42 |
-| BDD100K → ACDC | RT-DETRv2 Augmented | **51.08** | 24.78 | 76.06 | 48.57 | **32.31** | 31.53 | **40.76** | 22.59 |
+| BDD100K → ACDC | RT-DETRv2-S Baseline | 50.21 | 23.32 | 75.70 | 48.43 | 30.64 | 34.14 | 37.98 | 21.42 |
+| BDD100K → ACDC | RT-DETRv2-S Augmented | **51.08** | 24.78 | 76.06 | 48.57 | **32.31** | 31.53 | **40.76** | 22.59 |
 
 ## Datasets
 
@@ -289,8 +292,8 @@ Preview intervals are measured in epochs. `preview_every` controls IA-YOLO previ
 
 | Training pipeline | Strategy | YOLO12m | IA-YOLO12m | RT-DETRv2-S |
 | --- | --- | --- | --- | --- |
-| ACDC only | Baseline | Complete | Complete | Complete (Comparison Pending) |
-| ACDC only | Augmentation | Complete | In Progress | In Progress |
+| ACDC only | Baseline | Complete | Complete | Complete |
+| ACDC only | Augmentation | Complete | Complete | Complete |
 | BDD100K → ACDC | Baseline | Complete | Complete | Complete |
 | BDD100K → ACDC | Augmentation | Complete | Complete | Complete |
 
