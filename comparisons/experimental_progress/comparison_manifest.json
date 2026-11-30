@@ -1,5 +1,5 @@
 {
-  "created_at": "2026-11-26T22:04:48.106850-05:00",
+  "created_at": "2026-11-30T10:07:04.074610+00:00",
   "config": "configs/comparisons.json",
   "runs": [
     {
@@ -41,32 +41,21 @@
       }
     },
     {
-      "label": "YOLO12m Restored",
-      "directory": "runs/plain_yolo_restored/2026-11-25_14-50-13_571906",
-      "run_configuration": "runs/plain_yolo_restored/2026-11-25_14-50-13_571906/configuration.json",
-      "evaluation_csv": "runs/plain_yolo_restored/2026-11-25_14-50-13_571906/evaluation/average_precision.csv",
-      "training_logs": {
-        "ACDC": "runs/plain_yolo_restored/2026-11-25_14-50-13_571906/results.csv",
-        "BDD100K": "runs/plain_yolo_restored/2026-11-25_14-50-13_571906/bdd100k_pretraining/results.csv"
-      }
-    },
-    {
-      "label": "YOLO12m Restored + Augmented",
-      "directory": "runs/plain_yolo_restored_augmented/2026-11-26_05-21-26_996440",
-      "run_configuration": "runs/plain_yolo_restored_augmented/2026-11-26_05-21-26_996440/configuration.json",
-      "evaluation_csv": "runs/plain_yolo_restored_augmented/2026-11-26_05-21-26_996440/evaluation/average_precision.csv",
-      "training_logs": {
-        "ACDC": "runs/plain_yolo_restored_augmented/2026-11-26_05-21-26_996440/results.csv",
-        "BDD100K": "runs/plain_yolo_restored_augmented/2026-11-26_05-21-26_996440/bdd100k_pretraining/results.csv"
-      }
-    },
-    {
       "label": "IA-YOLO12m Baseline (ACDC only)",
       "directory": "runs/ia_yolo_baseline_acdc_only/2026-11-21_10-51-01_128585",
       "run_configuration": "runs/ia_yolo_baseline_acdc_only/2026-11-21_10-51-01_128585/configuration.json",
       "evaluation_csv": "runs/ia_yolo_baseline_acdc_only/2026-11-21_10-51-01_128585/evaluation/average_precision.csv",
       "training_logs": {
         "ACDC": "runs/ia_yolo_baseline_acdc_only/2026-11-21_10-51-01_128585/results.csv"
+      }
+    },
+    {
+      "label": "IA-YOLO12m Augmented (ACDC only)",
+      "directory": "runs/ia_yolo_augmented_acdc_only/2026-11-28_16-04-30_783413",
+      "run_configuration": "runs/ia_yolo_augmented_acdc_only/2026-11-28_16-04-30_783413/configuration.json",
+      "evaluation_csv": "runs/ia_yolo_augmented_acdc_only/2026-11-28_16-04-30_783413/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/ia_yolo_augmented_acdc_only/2026-11-28_16-04-30_783413/results.csv"
       }
     },
     {
@@ -90,7 +79,25 @@
       }
     },
     {
-      "label": "RT-DETR Baseline",
+      "label": "RT-DETRv2-S Baseline (ACDC only)",
+      "directory": "runs/rtdetr_baseline_acdc_only/2026-11-28_02-16-29_498606",
+      "run_configuration": "runs/rtdetr_baseline_acdc_only/2026-11-28_02-16-29_498606/configuration.json",
+      "evaluation_csv": "runs/rtdetr_baseline_acdc_only/2026-11-28_02-16-29_498606/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/rtdetr_baseline_acdc_only/2026-11-28_02-16-29_498606/training.csv"
+      }
+    },
+    {
+      "label": "RT-DETRv2-S Augmented (ACDC only)",
+      "directory": "runs/rtdetr_augmented_acdc_only/2026-11-28_17-10-23_504468",
+      "run_configuration": "runs/rtdetr_augmented_acdc_only/2026-11-28_17-10-23_504468/configuration.json",
+      "evaluation_csv": "runs/rtdetr_augmented_acdc_only/2026-11-28_17-10-23_504468/evaluation/average_precision.csv",
+      "training_logs": {
+        "ACDC": "runs/rtdetr_augmented_acdc_only/2026-11-28_17-10-23_504468/training.csv"
+      }
+    },
+    {
+      "label": "RT-DETRv2-S Baseline",
       "directory": "runs/rtdetr_baseline/2026-11-23_20-46-30_246414",
       "run_configuration": "runs/rtdetr_baseline/2026-11-23_20-46-30_246414/configuration.json",
       "evaluation_csv": "runs/rtdetr_baseline/2026-11-23_20-46-30_246414/evaluation/average_precision.csv",
@@ -100,7 +107,7 @@
       }
     },
     {
-      "label": "RT-DETR Augmented",
+      "label": "RT-DETRv2-S Augmented",
       "directory": "runs/rtdetr_augmented/2026-11-24_08-17-43_973013",
       "run_configuration": "runs/rtdetr_augmented/2026-11-24_08-17-43_973013/configuration.json",
       "evaluation_csv": "runs/rtdetr_augmented/2026-11-24_08-17-43_973013/evaluation/average_precision.csv",

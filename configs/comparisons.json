@@ -11,10 +11,10 @@
     "IA-YOLO12m Baseline": "runs/ia_yolo_baseline/2026-11-22_03-59-48_006766",
     "IA-YOLO12m Augmented": "runs/ia_yolo_augmented/2026-11-23_04-11-09_939328",
 
-    "RT-DETR Baseline (ACDC only)": "runs/rtdetr_baseline_acdc_only/2026-11-28_02-16-29_498606",
-    "RT-DETR Augmented (ACDC only)": "runs/rtdetr_augmented_acdc_only/2026-11-28_17-10-23_504468",
-    "RT-DETR Baseline": "runs/rtdetr_baseline/2026-11-23_20-46-30_246414",
-    "RT-DETR Augmented": "runs/rtdetr_augmented/2026-11-24_08-17-43_973013"
+    "RT-DETRv2-S Baseline (ACDC only)": "runs/rtdetr_baseline_acdc_only/2026-11-28_02-16-29_498606",
+    "RT-DETRv2-S Augmented (ACDC only)": "runs/rtdetr_augmented_acdc_only/2026-11-28_17-10-23_504468",
+    "RT-DETRv2-S Baseline": "runs/rtdetr_baseline/2026-11-23_20-46-30_246414",
+    "RT-DETRv2-S Augmented": "runs/rtdetr_augmented/2026-11-24_08-17-43_973013"
 
   }
 }

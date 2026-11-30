@@ -2,9 +2,11 @@
 
 ## Project Overview
 
-This project compares how accurately and quickly YOLO12m, image-adaptive YOLO12m (IA-YOLO12m), and RT-DETRv2 detect road objects in fog, at night, in rain, and in snow. The detectors are similar in parameter count and start from COCO-pretrained weights. We compare two training pipelines: fine-tuning directly on ACDC and training first on BDD100K driving scenes before fine-tuning on ACDC. Both pipelines use the same eight detection classes: person, rider, car, truck, bus, train, motorcycle, and bicycle.
+This project compares how accurately and quickly YOLO12m, image-adaptive YOLO12m (IA-YOLO12m), and RT-DETRv2-S detect road objects in fog, at night, in rain, and in snow. The detectors are similar in parameter count and start from COCO-pretrained weights. We compare two training pipelines: fine-tuning directly on ACDC and training first on BDD100K driving scenes before fine-tuning on ACDC. Both pipelines use the same eight detection classes: person, rider, car, truck, bus, train, motorcycle, and bicycle.
 
-The planned experiments compare each detector under four strategies: baseline training, augmentation, OneRestore image restoration, and OneRestore image restoration with augmentation. We evaluate completed runs on the same 406 held-out ACDC images and report detection accuracy overall, by weather condition, and by object class. We also measure end-to-end latency one image at a time, including restoration when enabled, to assess how much processing time each accuracy gain costs.
+The experiments compare each detector under four strategies: baseline training, augmentation, OneRestore image restoration, and OneRestore image restoration with augmentation. We evaluate completed runs on the same 406 held-out ACDC images and report detection accuracy overall, by weather condition, and by object class. We also measure end-to-end latency one image at a time, including restoration when enabled, to assess how much processing time each accuracy gain costs.
+
+Experiments in queue involve running the same training and evaluation procedure on different sized models to compare their impact in performance, such as YOLO12l and RT-DETRv2-M.
 
 ## Experiment Scripts
 
@@ -131,7 +133,7 @@ To see the arguments and options for any script in `scripts/`, add `--help` to i
 
 The comparison below covers 12 baseline and augmented configurations evaluated on the same 406 held-out ACDC images. Overall and weather scores are mAP50–90 (%). Class scores are AP50–90 (%). Bold values mark the highest score in each accuracy column and the lowest mean latency.
 
-Augmented RT-DETRv2 led overall (40.96%), followed by baseline RT-DETRv2 (40.23%). For YOLO12m, augmentation lowered overall mAP from 34.90% to 33.18% with ACDC-only training and raised it from 34.85% to 38.36% after BDD100K pretraining.
+Augmented RT-DETRv2-S led overall (40.96%), followed by baseline RT-DETRv2-S (40.23%). For YOLO12m, augmentation lowered overall mAP from 34.90% to 33.18% with ACDC-only training and raised it from 34.85% to 38.36% after BDD100K pretraining.
 
 ![Overall ACDC test mAP50–90 ranked across all 12 configurations](docs/figures/overall_map50_90.png)
 
@@ -179,7 +181,7 @@ Baseline IA-YOLO12m led in fog (61.84%) and at night (31.74%). Augmented RT-DETR
 
 ### Detection accuracy by class
 
-Cars had the highest class AP in every run. Baseline IA-YOLO12m with BDD100K pretraining reached the highest car AP (77.46%). Baseline IA-YOLO12m led on trucks (54.18%), while augmented RT-DETRv2 led on people (51.08%), buses (32.31%), and motorcycles (40.76%).
+Cars had the highest class AP in every run. Baseline IA-YOLO12m with BDD100K pretraining reached the highest car AP (77.46%). Baseline IA-YOLO12m led on trucks (54.18%), while augmented RT-DETRv2-S led on people (51.08%), buses (32.31%), and motorcycles (40.76%).
 
 ![ACDC test AP50–90 for each of the eight classes across all 12 configurations](docs/figures/per_class_ap50_90.png)
 
