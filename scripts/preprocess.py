@@ -5,6 +5,8 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from src.terminal_log import terminal_log
+
 import argparse
 import json
 import yaml
@@ -213,9 +215,11 @@ def main():
     args = parser.parse_args()
 
     if args.dataset in (None, "bdd100k"):
-        prepare_BDD100K_dataset()
+        with terminal_log(constants.YOLO_DATASET_PATH_BDD100K / "preprocess.txt"):
+            prepare_BDD100K_dataset()
     if args.dataset in (None, "acdc"):
-        prepare_ACDC_dataset()
+        with terminal_log(constants.YOLO_DATASET_PATH_ACDC / "preprocess.txt"):
+            prepare_ACDC_dataset()
 
 
 if __name__ == "__main__":

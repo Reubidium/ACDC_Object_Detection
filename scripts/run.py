@@ -7,6 +7,8 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from src.terminal_log import print_results, terminal_log
+
 import argparse
 from datetime import datetime
 import json
@@ -131,6 +133,16 @@ def print_training_configuration(configuration, run_directory, class_count):
 
 def train(run_directory, configuration, resume_from=None):
     """Train on one dataset and record the best validation checkpoint."""
+    root = run_directory.parent if configuration["dataset"] == "BDD100K" else run_directory
+    with terminal_log(root / "training.txt"):
+        checkpoint = train_stage(run_directory, configuration, resume_from)
+        metrics = "training.csv" if configuration["settings"]["model"] == "rtdetr" else "results.csv"
+        if (run_directory / metrics).is_file():
+            print_results(run_directory / metrics)
+        return checkpoint
+
+
+def train_stage(run_directory, configuration, resume_from):
     if resume_from is None:
         save_run_configuration(run_directory, configuration)
     print_training_configuration(configuration, run_directory, len(ACDC_CLASSES))

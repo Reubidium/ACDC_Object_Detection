@@ -20,6 +20,17 @@ From the repository root, use `python -m scripts.<script_name>` without the `.py
 | [evaluate.py](scripts/evaluate.py) | Tests a run’s best checkpoint on held-out ACDC images and records overall, per-weather, and per-class detection scores plus per-image latency. |
 | [compare.py](scripts/compare.py) | Reads saved results for the runs selected in the comparison configuration and generates side-by-side tables and figures. |
 
+### Text logs
+
+Each command keeps its Python console output visible and writes a UTF-8 text log. Repeating a step or resuming training appends a timestamped entry.
+
+| Command | Log location | Contents |
+| --- | --- | --- |
+| Preprocess | `data/<dataset>_YOLO/preprocess.txt` | Export progress, split counts, and dataset settings |
+| Train | `runs/<experiment>/<timestamp>/training.txt` | Training configuration, progress, selected checkpoint, and epoch metrics for each stage |
+| Evaluate | `runs/<experiment>/<timestamp>/evaluation/evaluation.txt` | Test configuration, overall, per-weather and per-class AP, and latency summary |
+| Compare | `comparisons/comparison_<timestamp>/comparison.txt` | Selected run paths, comparison output, and final score and latency tables |
+
 ## Quick Instructions
 
 Run the commands below from the repository root. The example used below runs **IA-YOLO12m with augmentation on ACDC only** from [configs/experiments.json](configs/experiments.json). You can substitute any experiment name from [configs/experiments.json](configs/experiments.json).

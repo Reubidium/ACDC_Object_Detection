@@ -7,6 +7,8 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from src.terminal_log import print_results, terminal_log
+
 import argparse
 import csv
 import json
@@ -351,7 +353,13 @@ def main():
     arguments = parser.parse_args()
 
     run_directory = (PROJECT_ROOT / arguments.run_directory).resolve()
-    evaluate_run(run_directory, arguments.device)
+    if not run_directory.is_dir():
+        parser.error(f"Run directory does not exist: {run_directory}")
+    output = run_directory / "evaluation"
+    with terminal_log(output / "evaluation.txt"):
+        evaluate_run(run_directory, arguments.device)
+        print_results(output / "average_precision.csv")
+        print_results(output / "latency.csv")
 
 
 if __name__ == "__main__":

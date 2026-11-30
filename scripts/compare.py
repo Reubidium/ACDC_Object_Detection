@@ -7,6 +7,8 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from src.terminal_log import print_results, terminal_log
+
 import argparse
 import csv
 from dataclasses import dataclass
@@ -315,6 +317,15 @@ def main(argv=None):
                         help="Comparison JSON path (default: configs/comparisons.json).")
     args = parser.parse_args(argv)
     config_path = (PROJECT_ROOT / args.config).resolve()
+    timestamp = datetime.now().astimezone()
+    output_directory = COMPARISONS_ROOT / f"comparison_{timestamp:%Y-%m-%d_%H-%M-%S_%f}"
+    output_directory.mkdir(parents=True)
+    with terminal_log(output_directory / "comparison.txt"):
+        print(f"Comparison configuration: {config_path}")
+        generate_comparison(parser, config_path, output_directory, timestamp)
+
+
+def generate_comparison(parser, config_path, output_directory, timestamp):
     try:
         directories = read_run_directories(config_path)
         runs = [load_run(label, directory) for label, directory in directories.items()]
@@ -326,12 +337,11 @@ def main(argv=None):
     matplotlib.use("Agg")
     from matplotlib import pyplot as plt
 
-    timestamp = datetime.now().astimezone()
-    output_directory = COMPARISONS_ROOT / f"comparison_{timestamp:%Y-%m-%d_%H-%M-%S_%f}"
-    output_directory.mkdir(parents=True)
     palette = plt.get_cmap("tab20").colors
     colors = {run.label: palette[index % len(palette)] for index, run in enumerate(runs)}
 
+    for run in runs:
+        print(f"{run.label}: {run.directory}")
     print("Held-out ACDC mAP50–90")
     write_detection_table(runs, output_directory)
     classes = list(dict.fromkeys(name for run in runs for group, name in run.scores if group == "class"))
@@ -361,6 +371,8 @@ def main(argv=None):
             plot_history(plt, selected_runs, colors, stage, metric, title, output_directory)
 
     write_manifest(output_directory, config_path, timestamp, runs)
+    print_results(output_directory / "final_detection_performance.csv")
+    print_results(output_directory / "per_class_ap50_90.csv")
     print(f"Comparison saved to {output_directory}")
 
 
