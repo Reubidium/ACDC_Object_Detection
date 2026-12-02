@@ -2,8 +2,8 @@
 # To continue the local trial instead, set previous_run.path to its local outputs folder.
 $schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
 type: command
-experiment_name: bdd40k-acdc-transfer
-display_name: rtdetr-bdd40k-acdc-resume
+experiment_name: bdd-acdc-transfer
+display_name: rtdetr-bdd-acdc-resume
 code: ..
 environment: azureml:acdc-object-detection:1
 compute: azureml:gpu-test
@@ -16,7 +16,7 @@ environment_variables:
 inputs:
   dataset:
     type: uri_folder
-    path: ../data/RTDETR_TWO_STAGE_40K
+    path: ../data/RTDETR_BDD_ACDC
     mode: download
   previous_run:
     type: uri_folder

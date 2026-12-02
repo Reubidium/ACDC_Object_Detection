@@ -30,6 +30,22 @@ def build_rtdetr_optimizer(model, settings):
     return torch.optim.AdamW(parameters, lr=learning_rate, weight_decay=settings["weight_decay"])
 
 
+def resolve_warmup_steps(settings, updates_per_epoch):
+    """Turn a 3-epoch warmup into optimizer steps for the dataset being trained.
+
+    ``warmup_epochs`` matches the finished runs. A saved run that only has
+    ``warmup_steps`` keeps that fixed count.
+    """
+    if settings.get("warmup_epochs") is not None:
+        warmup_epochs = float(settings["warmup_epochs"])
+        if not math.isfinite(warmup_epochs) or warmup_epochs < 0:
+            raise ValueError("warmup_epochs must be finite and nonnegative.")
+        if updates_per_epoch < 1:
+            raise ValueError("Training requires at least one optimizer update per epoch.")
+        return round(warmup_epochs * updates_per_epoch)
+    return settings["warmup_steps"]
+
+
 def build_rtdetr_scheduler(optimizer, settings, total_updates):
     from torch.optim.lr_scheduler import LambdaLR
 

@@ -1,12 +1,12 @@
 """ACDC data pipeline.
 
 * ``ACDCDetection`` reads and validates the official ACDC images and annotations.
-* ``BDD100KDetection`` optionally adds adverse-condition BDD100K images to train/val.
-* ``prepare_dataset`` exports the project's train/val/test splits in YOLO format.
+* ``BDD100KDetection`` reads an official BDD100K split for separate pretraining.
+* ``prepare_dataset`` exports the ACDC recording split in YOLO format.
 * ``RTDetrDataset`` reads that export for the RT-DETR (ViT) baseline.
 
-Run ``python -m src.data`` to create the YOLO export under ``data/ACDC_YOLO``, or
-``python -m src.data --bdd100k`` to include BDD100K from ``data/BDD100K``.
+Run ``python -m src.data`` to create the ACDC export under ``data/ACDC_YOLO``.
+BDD pretraining is a separate export: ``python -m src.prepare_two_stage``.
 """
 
 import argparse
@@ -29,6 +29,14 @@ from .utils import DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config
 
 CLASSES = ["person", "rider", "car", "truck", "bus", "train", "motorcycle", "bicycle"]
 CONDITIONS = ("fog", "night", "rain", "snow")
+# One whole recording held out of the official ACDC train set for each weather.
+# The id is the last four characters of the image's parent folder.
+VALIDATION_RECORDINGS = {"fog": "0476", "night": "0351", "rain": "0402", "snow": "0122"}
+ACDC_RECORDING_SPLIT = {"train": 1246, "val": 354, "test": 406}
+# Official det_train.json has 70,000 images; about 69,863 of them have a label record.
+BDD_OFFICIAL_VAL = 10000
+BDD_LABELED_TRAIN_MIN = 69863
+BDD_OFFICIAL_TRAIN_MAX = 70000
 ACDC_CLASSES = CLASSES
 ACDC_WEATHERS = CONDITIONS
 
@@ -532,6 +540,51 @@ def check_acdc_train_counts(acdc_train_dataset):
             raise ValueError(f"Expected {NUM_IMAGES_PER_WEATHER} official training images for {weather}.")
 
 
+def recording_id(record):
+    """Return the ACDC recording id from the image's parent folder name."""
+    return Path(record["image_path"]).parent.name[-4:]
+
+
+def split_acdc_records_by_recording(records):
+    """Hold out the smallest recording per weather from the official ACDC train set.
+
+    The last four characters of the image folder name are the recording id, shared
+    by every GoPro chapter of that drive. Neighboring frames stay in one split.
+    The four held-out recordings are the validation set. The labeled official
+    validation set is kept separate and used as the test set by the exporters.
+    """
+    train, val = [], []
+    for record in records:
+        condition = record["condition"]
+        if condition not in VALIDATION_RECORDINGS:
+            raise ValueError(f"Unexpected ACDC condition: {condition}")
+        if recording_id(record) == VALIDATION_RECORDINGS[condition]:
+            val.append(record)
+        else:
+            train.append(record)
+    return train, val
+
+
+def check_acdc_recording_split(train, val, test):
+    """Require the recording holdout: 1,246 train / 354 validation / 406 test."""
+    counts = {"train": len(train), "val": len(val), "test": len(test)}
+    if counts != ACDC_RECORDING_SPLIT:
+        raise ValueError(
+            "ACDC recording split must be 1,246 train / 354 validation / 406 test; "
+            f"found {counts['train']:,} / {counts['val']:,} / {counts['test']:,}."
+        )
+
+
+def check_official_bdd_counts(train_count, val_count):
+    """Require the official BDD train and val files, with no image subset."""
+    if (val_count != BDD_OFFICIAL_VAL
+            or not BDD_LABELED_TRAIN_MIN <= train_count <= BDD_OFFICIAL_TRAIN_MAX):
+        raise ValueError(
+            "Expected the official BDD100K split: about 69,863 labeled training images "
+            f"(at most 70,000) and 10,000 validation images; found {train_count:,} / {val_count:,}."
+        )
+
+
 def split_pooled(datasets, train_split, seed):
     """Pool the records of several datasets and split them into train and val.
 
@@ -701,21 +754,13 @@ def create_yolo_dataset(split_name_subset_dictionary, output_root=None):
             label_path.write_text(label_text, encoding="utf-8")
 
 
-def prepare_dataset(
-    config_path=DEFAULT_CONFIG_PATH,
-    output_root=None,
-    bdd100k_root=None,
-    bdd_train_per_condition=1000,
-    bdd_val_per_condition=100,
-):
-    """Create data/ACDC_YOLO (images, labels, ACDC.yaml) from the downloaded data.
+def prepare_dataset(config_path=DEFAULT_CONFIG_PATH, output_root=None):
+    """Create data/ACDC_YOLO from the ACDC recording split. BDD is not mixed in.
 
-    The training pool is the official ACDC train images (1,600), plus, with ``bdd100k_root``, the
-    adverse-condition BDD100K images (up to ``bdd_train_per_condition`` per condition drawn from
-    BDD100K train and ``bdd_val_per_condition`` from BDD100K val; 0 or None keeps all of them).
-    The pool is split into train and val with the ``train_split`` fraction from the config (for
-    example 0.8 = 80/20), separately for every weather condition. The test split is always the
-    official labeled ACDC validation set (406 images).
+    Official train is 1,600 labeled images. One recording per weather is held out
+    as validation (354 images), leaving 1,246 training images. The labeled official
+    validation set (406 images) is the test set. The unlabeled official test set
+    is not used. BDD pretraining uses ``prepare_two_stage`` instead of this export.
     """
     from torch.utils.data import Subset
 
@@ -726,37 +771,28 @@ def prepare_dataset(
         (output_root / "images" / split).mkdir(parents=True, exist_ok=True)
         (output_root / "labels" / split).mkdir(parents=True, exist_ok=True)
 
-    ACDC_original_train_dataset = ACDCDetection(root=ACDC_ROOT, image_set="train")    # Load original training images into custom dataset
-    ACDC_test_dataset = ACDCDetection(root=ACDC_ROOT, image_set="val")                # Official test set contains no labels. Load val as test images into custom dataset
+    ACDC_original_train_dataset = ACDCDetection(root=ACDC_ROOT, image_set="train")
+    ACDC_test_dataset = ACDCDetection(root=ACDC_ROOT, image_set="val")
     print("Skipped crowd/ignore boxes:",
           ACDC_original_train_dataset.skipped_boxes + ACDC_test_dataset.skipped_boxes)
     check_acdc_train_counts(ACDC_original_train_dataset)
 
-    # Everything that may be used for training or validation
-    pool = [ACDC_original_train_dataset]
-    bdd_info = None
-    if bdd100k_root is not None:
-        bdd_info = {"root": str(Path(bdd100k_root).resolve())}
-        for bdd_split, limit in (("train", bdd_train_per_condition), ("val", bdd_val_per_condition)):
-            bdd_dataset = BDD100KDetection(
-                bdd100k_root, image_set=bdd_split, max_per_condition=limit or None, seed=settings["seed"]
-            )
-            per_condition = {c: sum(r["condition"] == c for r in bdd_dataset.records) for c in CONDITIONS}
-            print(f"BDD100K {bdd_split}: adding {len(bdd_dataset)} of "
-                  f"{sum(bdd_dataset.available_per_condition.values())} adverse-condition images {per_condition}")
-            bdd_info[bdd_split] = {
-                "per_condition_limit": limit or None,
-                "available": bdd_dataset.available_per_condition,
-                "added_to_pool": per_condition,
-            }
-            pool.append(bdd_dataset)
-
-    split_name_subset_dictionary = split_pooled(pool, settings["train_split"], settings["seed"])
-    # Use every image in the separate test dataset
-    split_name_subset_dictionary["test"] = Subset(ACDC_test_dataset, range(len(ACDC_test_dataset)))
-
-    summary = split_summary(split_name_subset_dictionary)
-    print_split_summary(summary)
+    train_records, val_records = split_acdc_records_by_recording(ACDC_original_train_dataset.records)
+    check_acdc_recording_split(train_records, val_records, ACDC_test_dataset.records)
+    train_ids = {id(record) for record in train_records}
+    train_indexes = [index for index, record in enumerate(ACDC_original_train_dataset.records)
+                     if id(record) in train_ids]
+    val_indexes = [index for index, record in enumerate(ACDC_original_train_dataset.records)
+                   if id(record) not in train_ids]
+    split_name_subset_dictionary = {
+        "train": Subset(ACDC_original_train_dataset, train_indexes),
+        "val": Subset(ACDC_original_train_dataset, val_indexes),
+        "test": Subset(ACDC_test_dataset, range(len(ACDC_test_dataset))),
+    }
+    print(
+        "ACDC recording split: "
+        f"train {len(train_records):,}, val {len(val_records):,}, test {len(ACDC_test_dataset):,}"
+    )
 
     validate_existing_yolo_split_files(split_name_subset_dictionary, output_root=output_root)
 
@@ -764,10 +800,10 @@ def prepare_dataset(
 
     export_info = {
         "seed": settings["seed"],
-        "train_split": settings["train_split"],
+        "split": "recording",
+        "validation_recordings": VALIDATION_RECORDINGS,
         "images": {name: len(subset) for name, subset in split_name_subset_dictionary.items()},
-        "per_split_condition_source": summary,
-        "bdd100k": bdd_info,
+        "bdd100k": None,
     }
     (output_root / "export_info.json").write_text(json.dumps(export_info, indent=2) + "\n", encoding="utf-8")
 
@@ -814,20 +850,15 @@ def read_rtdetr_dataset_config(dataset_yaml):
     return dataset_root / dataset["train"], dataset_root / dataset["val"], names
 
 
-RTDETR_AUGMENTATION_KEYS = frozenset({
-    "fliplr",
-    "scale",
-    "color_jitter",
-    "color_jitter_conditions",
-    "brightness",
-    "contrast",
-    "saturation",
-    "hue",
-})
+RTDETR_AUGMENTATION_KEYS = frozenset({"hsv_h", "hsv_s", "hsv_v", "fliplr"})
 
 
 def read_rtdetr_augmentation_settings(settings):
-    """Return the RT-DETR train-time recipe, or ``None`` when augmentation is off."""
+    """Return the RT-DETR train-time recipe, or ``None`` when augmentation is off.
+
+    Augmented runs keep only HSV gains and a horizontal flip. Scale jitter and
+    night/rain ColorJitter are not used.
+    """
     if not settings.get("augmentation"):
         return None
     recipe = dict(settings.get("augmentation_settings") or {})
@@ -837,18 +868,11 @@ def read_rtdetr_augmentation_settings(settings):
             f"Unsupported RT-DETR augmentation options: {', '.join(sorted(unknown))}. "
             f"Allowed: {', '.join(sorted(RTDETR_AUGMENTATION_KEYS))}."
         )
-    conditions = recipe.get("color_jitter_conditions", ["night", "rain"])
-    if isinstance(conditions, str):
-        conditions = [conditions]
     return {
+        "hsv_h": float(recipe.get("hsv_h", 0.0)),
+        "hsv_s": float(recipe.get("hsv_s", 0.0)),
+        "hsv_v": float(recipe.get("hsv_v", 0.0)),
         "fliplr": float(recipe.get("fliplr", 0.0)),
-        "scale": float(recipe.get("scale", 0.0)),
-        "color_jitter": float(recipe.get("color_jitter", 0.0)),
-        "color_jitter_conditions": tuple(str(name) for name in conditions),
-        "brightness": float(recipe.get("brightness", 0.2)),
-        "contrast": float(recipe.get("contrast", 0.2)),
-        "saturation": float(recipe.get("saturation", 0.3)),
-        "hue": float(recipe.get("hue", 0.02)),
     }
 
 
@@ -901,6 +925,17 @@ class RTDetrDataset:
         self.processor = processor
         self.image_size = image_size
         self.augmentation = augmentation
+        self.hsv = None
+        self.flip_probability = 0.0
+        if augmentation:
+            from ultralytics.data.augment import RandomHSV
+
+            self.hsv = RandomHSV(
+                augmentation.get("hsv_h", 0.0),
+                augmentation.get("hsv_s", 0.0),
+                augmentation.get("hsv_v", 0.0),
+            )
+            self.flip_probability = float(augmentation.get("fliplr", 0.0))
         self._cached_images = None
 
     def __len__(self):
@@ -916,22 +951,12 @@ class RTDetrDataset:
         if self._cached_images is None:
             self._cached_images = [self._prepare_image(path) for path in self.image_paths]
 
-    def _target_long_side(self):
-        """Long side in pixels, optionally jittered by ``scale`` when augmenting."""
-        long_side = self.image_size
-        scale = 0.0 if self.augmentation is None else self.augmentation.get("scale", 0.0)
-        if scale:
-            # Same meaning as Ultralytics ``scale``: jitter the resize in [1-scale, 1+scale].
-            long_side = max(32, round(self.image_size * random.uniform(1.0 - scale, 1.0 + scale)))
-        return long_side
-
-    def _prepare_image(self, image_path, long_side=None):
+    def _prepare_image(self, image_path):
         with Image.open(image_path) as source:
             image = source.convert("RGB")
 
-        long_side = self.image_size if long_side is None else long_side
         width, height = image.size
-        scale = long_side / max(width, height)
+        scale = self.image_size / max(width, height)
         width = max(1, round(width * scale))
         height = max(1, round(height * scale))
         if image.size != (width, height):
@@ -965,23 +990,13 @@ class RTDetrDataset:
             })
         return image, flipped
 
-    def _maybe_color_jitter(self, image, image_path):
-        """Mild ColorJitter on night/rain (or configured conditions) only."""
-        if not self.augmentation or self.augmentation.get("color_jitter", 0.0) <= 0:
-            return image
-        condition = weather_condition_from_filename(image_path)
-        if condition not in self.augmentation.get("color_jitter_conditions", ()):
-            return image
-        if random.random() >= self.augmentation["color_jitter"]:
-            return image
-        from torchvision.transforms import ColorJitter
+    def _apply_hsv(self, image):
+        """Apply Ultralytics RandomHSV on the RGB content before padding."""
+        import numpy as np
 
-        return ColorJitter(
-            brightness=self.augmentation["brightness"],
-            contrast=self.augmentation["contrast"],
-            saturation=self.augmentation["saturation"],
-            hue=self.augmentation["hue"],
-        )(image)
+        bgr = np.asarray(image)[:, :, ::-1].copy()
+        self.hsv.apply_image({"img": bgr})
+        return Image.fromarray(bgr[:, :, ::-1])
 
     def _load_annotations(self, image_path, width, height):
         annotations = []
@@ -1011,13 +1026,14 @@ class RTDetrDataset:
         image_path = self.image_paths[index]
         if self._cached_images is not None:
             image, width, height = self._cached_images[index]
-            annotations = self._load_annotations(image_path, width, height)
         else:
-            image, width, height = self._prepare_image(image_path, long_side=self._target_long_side())
-            annotations = self._load_annotations(image_path, width, height)
-            if self.augmentation and random.random() < self.augmentation.get("fliplr", 0.0):
+            image, width, height = self._prepare_image(image_path)
+
+        annotations = self._load_annotations(image_path, width, height)
+        if self.hsv is not None:
+            image = self._apply_hsv(image)
+            if random.random() < self.flip_probability:
                 image, annotations = self._flip_left_right(image, annotations, width)
-            image = self._maybe_color_jitter(image, image_path)
 
         # Bottom/right padding aligns the feature pyramid without shifting boxes.
         image = self.pad_bottom_right(image)
@@ -1032,12 +1048,11 @@ class RTDetrDataset:
         return {
             "pixel_values": encoded["pixel_values"][0],
             "labels": encoded["labels"][0],
-            "fog": weather_condition_from_filename(image_path) == "fog",
         }
 
 
 def collate_rtdetr(examples):
-    """Pad images to a shared HxW (needed when scale jitter varies the long side), then stack.
+    """Pad images to a shared HxW when aspect ratios differ, then stack.
 
     Boxes from the processor are normalized ``cxcywh`` in ``[0, 1]`` relative to each image's
     current size. After bottom/right padding they are rescaled to the batch canvas.
@@ -1057,15 +1072,12 @@ def collate_rtdetr(examples):
         pad_height = max_height - height
         pad_width = max_width - width
         if pad_height or pad_width:
-            # Pad with the same gray used in ``RTDetrDataset`` (114/255).
             image = F.pad(image, (0, pad_width, 0, pad_height), value=114 / 255)
         batched_images.append(image)
 
         label = {key: value.clone() if torch.is_tensor(value) else value for key, value in example["labels"].items()}
         if pad_height or pad_width:
-            boxes = label["boxes"]
-            # Normalized cxcywh → new canvas after bottom/right padding only.
-            boxes = boxes.clone()
+            boxes = label["boxes"].clone()
             boxes[:, 0] *= width / max_width
             boxes[:, 1] *= height / max_height
             boxes[:, 2] *= width / max_width
@@ -1077,46 +1089,21 @@ def collate_rtdetr(examples):
                 label["size"] = torch.tensor([max_height, max_width], dtype=label["size"].dtype)
         labels.append(label)
 
-    batch = {"pixel_values": torch.stack(batched_images), "labels": labels}
-    if examples and all("fog" in example for example in examples):
-        batch["fog"] = torch.tensor([bool(example["fog"]) for example in examples])
-    return batch
+    return {"pixel_values": torch.stack(batched_images), "labels": labels}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Export the ACDC YOLO-format dataset.")
     parser.add_argument(
         "--config", type=Path, default=DEFAULT_CONFIG_PATH,
-        help="Config providing the shared seed and train_split (default: configs/primary.yaml).",
-    )
-    parser.add_argument(
-        "--bdd100k", nargs="?", type=Path, const=BDD100K_ROOT, default=None, metavar="DIR",
-        help="Also add adverse-condition BDD100K images from DIR (default: data/BDD100K) "
-             "to the pool that is split into train and val (train_split in the config).",
-    )
-    parser.add_argument(
-        "--bdd-train-per-condition", type=int, default=1000,
-        help="Max BDD100K train images added to the pool per condition (fog/night/rain/snow); 0 = no limit (default: 1000).",
-    )
-    parser.add_argument(
-        "--bdd-val-per-condition", type=int, default=100,
-        help="Max BDD100K val images added to the pool per condition; 0 = no limit (default: 100).",
+        help="Config providing the shared seed (default: configs/primary.yaml).",
     )
     parser.add_argument(
         "--output-dir", type=Path, default=None,
-        help="Export folder (default: data/ACDC_YOLO). Use a new folder when changing the data mix.",
+        help="Export folder (default: data/ACDC_YOLO).",
     )
     args = parser.parse_args(argv)
-    for option in ("bdd_train_per_condition", "bdd_val_per_condition"):
-        if getattr(args, option) < 0:
-            parser.error(f"--{option.replace('_', '-')} cannot be negative.")
-    prepare_dataset(
-        args.config,
-        output_root=args.output_dir,
-        bdd100k_root=args.bdd100k,
-        bdd_train_per_condition=args.bdd_train_per_condition,
-        bdd_val_per_condition=args.bdd_val_per_condition,
-    )
+    prepare_dataset(args.config, output_root=args.output_dir)
 
 
 if __name__ == "__main__":

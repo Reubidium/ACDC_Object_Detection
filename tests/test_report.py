@@ -20,7 +20,7 @@ from src.report import (
 def make_rows(scale=1.0):
     def scores(base):
         return {
-            "map50_95": base * 0.5 * scale, "map50": base * 0.8 * scale,
+            "map50_90": base * 0.5 * scale, "map50": base * 0.8 * scale,
             "map75": base * 0.55 * scale, "recall100": base * 0.6 * scale,
         }
 
@@ -77,7 +77,7 @@ def test_run_without_logs_has_no_history(tmp_path):
 
 def test_results_table_formats_percentages_and_missing_groups():
     table = results_table(make_rows())
-    assert table.splitlines()[0] == "| Group | Images | mAP50-95 | mAP50 | mAP75 | Recall |"
+    assert table.splitlines()[0] == "| Group | Images | mAP50-90 | mAP50 | mAP75 | Recall |"
     assert "| all | 406 | 50.0% | 80.0% | 55.0% | 60.0% |" in table
     assert "| weather: snow | 0 | n/a | n/a | n/a | n/a |" in table
 
@@ -112,7 +112,7 @@ def test_scores_round_trip_through_csv(tmp_path):
     path = save_average_precision(rows, tmp_path)
     restored = read_scores(path)
     assert [row[:3] for row in restored] == [row[:3] for row in rows]
-    assert restored[0][3]["map50_95"] == pytest.approx(0.5)
+    assert restored[0][3]["map50_90"] == pytest.approx(0.5)
     assert restored[-1][3]["map50"] == -1.0
 
 

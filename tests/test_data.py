@@ -16,7 +16,11 @@ from src.data import (
     RTDetrDataset,
     acdc_box_to_yolo,
     get_YOLO_labels,
+    VALIDATION_RECORDINGS,
+    check_acdc_recording_split,
     check_acdc_train_counts,
+    check_official_bdd_counts,
+    split_acdc_records_by_recording,
     split_pooled,
     split_summary,
     subset_filenames,
@@ -70,6 +74,20 @@ def test_yolo_labels_are_sorted_and_use_class_ids():
 
 def split_names(splits):
     return {name: sorted(subset_filenames(subset)) for name, subset in splits.items()}
+
+
+def test_recording_holdout_keeps_one_drive_per_weather():
+    records = []
+    for condition, held in VALIDATION_RECORDINGS.items():
+        records.append({"condition": condition, "image_path": f"rgb/{condition}/train/GOPR{held}/a.png"})
+        records.append({"condition": condition, "image_path": f"rgb/{condition}/train/GOPR0001/b.png"})
+    train, val = split_acdc_records_by_recording(records)
+    assert len(train) == 4 and len(val) == 4
+    assert {Path(record["image_path"]).parent.name[-4:] for record in val} == set(VALIDATION_RECORDINGS.values())
+    with pytest.raises(ValueError, match="1,246 train"):
+        check_acdc_recording_split(train, val, [])
+    with pytest.raises(ValueError, match="69,863"):
+        check_official_bdd_counts(40000, 10000)
 
 
 def test_pooled_split_is_stratified_disjoint_and_reproducible():

@@ -1,18 +1,18 @@
-"""Detection metrics: mAP50-95, mAP50, mAP75 and recall overall, per class and per weather."""
+"""Detection metrics: mAP50-90, mAP50, mAP75 and recall overall, per class and per weather."""
 
 import csv
 
-# COCO thresholds: mAP50-95 averages AP over IoU 0.50, 0.55, ..., 0.95.
-IOU_THRESHOLDS = [round(0.50 + 0.05 * step, 2) for step in range(10)]
+# Held-out scoring matches main: average AP over IoU 0.50, 0.55, ..., 0.90.
+IOU_THRESHOLDS = [threshold / 100 for threshold in range(50, 91, 5)]
 SCORE_THRESHOLD = 0.001
-COLUMNS = ("map50_95", "map50", "map75", "recall100")
+COLUMNS = ("map50_90", "map50", "map75", "recall100")
 
 
 def compute_average_precision(predictions, targets, weather_groups, class_names):
     """Compute detection scores overall, per class and per weather condition.
 
     Returns rows of ``(group, name, image_count, scores)``. ``scores`` maps each of ``COLUMNS`` to a
-    fraction (``map50_95``: AP averaged over IoU 0.50-0.95; ``map50``/``map75``: AP at one IoU;
+    fraction (``map50_90``: AP averaged over IoU 0.50-0.90; ``map50``/``map75``: AP at one IoU;
     ``recall100``: average recall with up to 100 detections per image). A value is -1.0 when undefined.
     """
     from torchmetrics.detection import MeanAveragePrecision
@@ -32,7 +32,7 @@ def compute_average_precision(predictions, targets, weather_groups, class_names)
             return dict.fromkeys(COLUMNS, -1.0)
         result = run(image_names, IOU_THRESHOLDS)
         return {
-            "map50_95": result["map"].item(),
+            "map50_90": result["map"].item(),
             "map50": result["map_50"].item(),
             "map75": result["map_75"].item(),
             "recall100": result["mar_100"].item(),
@@ -55,7 +55,7 @@ def compute_average_precision(predictions, targets, weather_groups, class_names)
     for class_id, class_name in enumerate(class_names):
         image_count = sum(bool((target["labels"] == class_id).any()) for target in targets.values())
         rows.append(("class", class_name, image_count, {
-            "map50_95": class_map.get(class_id, -1.0),
+            "map50_90": class_map.get(class_id, -1.0),
             "map50": class_map50.get(class_id, -1.0),
             "map75": class_map75.get(class_id, -1.0),
             "recall100": class_recall.get(class_id, -1.0),
@@ -69,7 +69,7 @@ def compute_average_precision(predictions, targets, weather_groups, class_names)
 
 def format_average_precision(rows):
     """Plain-text table of the rows from ``compute_average_precision``."""
-    header = f"{'group':<9}{'name':<12}{'images':>7}{'mAP50-95':>10}{'mAP50':>8}{'mAP75':>8}{'recall':>8}"
+    header = f"{'group':<9}{'name':<12}{'images':>7}{'mAP50-90':>10}{'mAP50':>8}{'mAP75':>8}{'recall':>8}"
     lines = [header, "-" * len(header)]
     for group, name, image_count, scores in rows:
         cells = "".join(
@@ -105,10 +105,7 @@ def eval_loop(loader, model, processor, metric, device):
     with torch.inference_mode():
         for batch in loader:
             pixels = batch["pixel_values"].to(device, non_blocking=True)
-            arguments = {"pixel_values": pixels}
-            if getattr(model, "ia_frontend", None) is not None and "fog" in batch:
-                arguments["fog_mask"] = batch["fog"].to(device, non_blocking=True)
-            outputs = model(**arguments)
+            outputs = model(pixel_values=pixels)
             sizes = torch.stack([label["orig_size"] for label in batch["labels"]])
             predictions = processor.post_process_object_detection(
                 outputs, threshold=0.0, target_sizes=sizes.to(device)

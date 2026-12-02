@@ -163,13 +163,11 @@ def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
     from transformers import RTDetrImageProcessor
 
     from .data import RTDetrDataset
-    from .models.rtdetr import FRONTEND_WEIGHTS, prepare_rtdetr
+    from .models.rtdetr import prepare_rtdetr
 
     processor = RTDetrImageProcessor.from_pretrained(checkpoint, local_files_only=True)
-    image_adaptive = (Path(checkpoint) / FRONTEND_WEIGHTS).is_file()
-    model = prepare_rtdetr(checkpoint, class_names, image_adaptive=image_adaptive)
-    detector = model.detector if image_adaptive else model
-    model_class_names = {int(index): name for index, name in detector.config.id2label.items()}
+    model = prepare_rtdetr(checkpoint, class_names)
+    model_class_names = {int(index): name for index, name in model.config.id2label.items()}
     if model_class_names != dict(enumerate(class_names)):
         raise ValueError("The saved RT-DETR class order does not match the dataset YAML.")
     model = model.to(device).eval()
@@ -188,12 +186,7 @@ def predict_rtdetr(checkpoint, image_paths, image_size, device, class_names):
         inputs = processor(images=image, do_resize=False, do_pad=False, return_tensors="pt")
         target_sizes = torch.tensor([[image.height, image.width]], device=device)
         with torch.inference_mode():
-            arguments = {"pixel_values": inputs["pixel_values"].to(device)}
-            if image_adaptive:
-                arguments["fog_mask"] = torch.tensor(
-                    [image_path.name.startswith("fog_")], device=device
-                )
-            outputs = model(**arguments)
+            outputs = model(pixel_values=inputs["pixel_values"].to(device))
             detections = processor.post_process_object_detection(
                 outputs, threshold=SCORE_THRESHOLD, target_sizes=target_sizes
             )[0]
@@ -229,7 +222,7 @@ def evaluate_run(run_directory, requested_device):
         f"  Test images:      {len(image_paths):,}\n"
         f"  Image size:       {settings['image_size']} (long side)\n"
         f"  Device:           {device}\n"
-        "  IoU thresholds:   0.50 to 0.95 in steps of 0.05 (COCO)\n"
+        "  IoU thresholds:   0.50 to 0.90 in steps of 0.05\n"
         "====================================="
     )
 

@@ -19,7 +19,7 @@ from .metrics import COLUMNS
 from .utils import PROJECT_ROOT
 
 COLUMN_TITLES = {
-    "map50_95": "mAP50-95",
+    "map50_90": "mAP50-90",
     "map50": "mAP50",
     "map75": "mAP75",
     "recall100": "Recall",
@@ -152,7 +152,7 @@ def build_report_text(configuration, rows, history):
         "## Training setup",
         markdown_table(["Setting", "Value"], [[label, value] for label, value in training_setup_rows(configuration, history)]),
         "## Quantitative results (test split)",
-        "mAP50-95 is AP averaged over IoU 0.50 to 0.95 (step 0.05, COCO). mAP50 and mAP75 are AP at one IoU. "
+        "mAP50-90 is AP averaged over IoU 0.50 to 0.90 (step 0.05). mAP50 and mAP75 are AP at one IoU. "
         "Recall is the average recall with up to 100 detections per image. n/a means the group has no images.",
         results_table(rows),
         "## Figures",
@@ -190,7 +190,7 @@ def _grouped_bars(axis, labels, series, title):
 
 
 def save_average_precision_plot(rows, path, title=None):
-    """Bar charts of mAP50-95 / mAP50 / mAP75 / recall overall, and mAP50-95 and mAP50 per class and weather."""
+    """Bar charts of mAP50-90 / mAP50 / mAP75 / recall overall, and mAP50-90 and mAP50 per class and weather."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -206,7 +206,7 @@ def save_average_precision_plot(rows, path, title=None):
         _grouped_bars(
             axis, [name for name, _ in entries],
             {
-                "mAP50-95": [scores["map50_95"] for _, scores in entries],
+                "mAP50-90": [scores["map50_90"] for _, scores in entries],
                 "mAP50": [scores["map50"] for _, scores in entries],
             },
             label,
@@ -219,7 +219,7 @@ def save_average_precision_plot(rows, path, title=None):
 
 
 def save_comparison_plot(named_rows, path):
-    """Grouped bars of mAP50-95 for several runs: overall, then each weather condition."""
+    """Grouped bars of mAP50-90 for several runs: overall, then each weather condition."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -230,13 +230,13 @@ def save_comparison_plot(named_rows, path):
 
     series = {}
     for run_name, rows in named_rows.items():
-        by_key = {(group, name): scores["map50_95"] for group, name, _, scores in rows}
+        by_key = {(group, name): scores["map50_90"] for group, name, _, scores in rows}
         series[run_name] = [by_key.get(("overall", "all"), -1.0)] + [
             by_key.get(("weather", label), -1.0) for label in labels[1:]
         ]
 
     figure, axis = plt.subplots(figsize=(8, 4.5))
-    _grouped_bars(axis, labels, series, "Test mAP50-95: overall and per weather")
+    _grouped_bars(axis, labels, series, "Test mAP50-90: overall and per weather")
     figure.tight_layout()
     figure.savefig(path, dpi=150)
     plt.close(figure)
@@ -293,7 +293,7 @@ def compare_runs(run_directories, output_directory):
             cells = [percent(rows[position][3][column]) for rows in named_rows.values()]
             body.append([name if group == "overall" else f"{group}: {name}", *cells])
         sections += [f"## {COLUMN_TITLES[column]}", markdown_table(header, body)]
-    text = "# Run comparison (test split)\n\n" + "\n\n".join(sections) + "\n\n![mAP50-95](comparison.png)\n"
+    text = "# Run comparison (test split)\n\n" + "\n\n".join(sections) + "\n\n![mAP50-90](comparison.png)\n"
     (output_directory / "comparison.md").write_text(text, encoding="utf-8")
     save_comparison_plot(named_rows, output_directory / "comparison.png")
     return output_directory / "comparison.md"

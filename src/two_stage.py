@@ -1,4 +1,7 @@
-"""Train on BDD, then fine-tune the best detector on ACDC with a fresh optimizer."""
+"""Train on official BDD, then fine-tune on the ACDC recording split.
+
+``--acdc-only`` skips BDD and starts from the COCO checkpoint.
+"""
 
 import argparse
 from datetime import datetime
@@ -6,7 +9,8 @@ import json
 from pathlib import Path, PureWindowsPath
 import shutil
 
-from .data import CLASSES, read_rtdetr_dataset_config
+from .data import (ACDC_RECORDING_SPLIT, BDD_LABELED_TRAIN_MIN, BDD_OFFICIAL_TRAIN_MAX,
+                   BDD_OFFICIAL_VAL, CLASSES, read_rtdetr_dataset_config)
 from .train import (create_run_directory, print_training_configuration, read_training_settings,
                     resume_run, save_run_configuration, train_experiment)
 from .train import mirror_run
@@ -99,14 +103,35 @@ def run_stage(name, settings, dataset_yaml, progress, progress_path, output_root
     return run
 
 
-def validate_datasets(data_dir, settings):
+def expected_image_counts(source, info):
+    """Official BDD labeled split, or the ACDC recording split."""
+    images = info['images']
+    if source == 'BDD':
+        train_count = images.get('train', 0)
+        if (info.get('selection') != 'official' or images.get('val') != BDD_OFFICIAL_VAL
+                or not BDD_LABELED_TRAIN_MIN <= train_count <= BDD_OFFICIAL_TRAIN_MAX
+                or set(images) != {'train', 'val'}):
+            raise ValueError(
+                'BDD export must be the official labeled split '
+                '(about 69,863 train / 10,000 val), not a subset: '
+                f'{images}'
+            )
+        return {'train': train_count, 'val': BDD_OFFICIAL_VAL}
+    if images != ACDC_RECORDING_SPLIT or info.get('split') != 'recording':
+        raise ValueError(
+            'ACDC export must be the recording split, 1,246 train / 354 val / 406 test: '
+            f'{images}'
+        )
+    return dict(ACDC_RECORDING_SPLIT)
+
+
+def validate_datasets(data_dir, settings, sources=('BDD', 'ACDC')):  # noqa: ARG001
     """Check uploaded manifests and actual file counts without loading a GPU model."""
     fingerprints = {}
-    for source in ('BDD', 'ACDC'):
+    for source in sources:
         root = Path(data_dir) / source
         info = json.loads((root / 'export_info.json').read_text(encoding='utf-8'))
-        expected = ({'train': settings['bdd_pretrain'].get('bdd_train_images', 70000), 'val': 10000}
-                    if source == 'BDD' else {'train': 1280, 'val': 320, 'test': 406})
+        expected = expected_image_counts(source, info)
         if info['images'] != expected:
             raise ValueError(f'{source} export does not match the configured image counts: {info["images"]}')
         _, _, names = read_rtdetr_dataset_config(root / 'ACDC.yaml')
@@ -159,18 +184,23 @@ def restore_pipeline(output_root, data_dir):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=PROJECT_ROOT / "configs" / "rtdetr_two_stage.yaml")
-    parser.add_argument("--data-dir", type=Path, default=PROJECT_ROOT / "data" / "RTDETR_TWO_STAGE_40K")
+    parser.add_argument("--data-dir", type=Path, default=PROJECT_ROOT / "data" / "RTDETR_BDD_ACDC")
     parser.add_argument("--output-dir", type=Path, help="Publish completed epoch snapshots and pipeline state here.")
     parser.add_argument("--restore-from", type=Path, help="A downloaded/mounted Azure runs output containing pipeline.json.")
     parser.add_argument("--validate-only", action='store_true', help="Check data and config without starting training.")
     parser.add_argument("--bdd-run", type=Path, help="Skip BDD training and adapt this completed BDD run.")
+    parser.add_argument("--acdc-only", action="store_true",
+                        help="Train on ACDC from the COCO checkpoint and skip BDD pretraining.")
     parser.add_argument("--resume", type=Path, help="Resume a pipeline.json after an interrupted stage.")
     args = parser.parse_args()
+    if args.acdc_only and any(value is not None for value in (args.resume, args.restore_from, args.bdd_run)):
+        parser.error('--acdc-only starts a new run from the COCO checkpoint.')
     if sum(value is not None for value in (args.resume, args.restore_from, args.bdd_run)) > 1:
         parser.error('Use only one of --resume, --restore-from, --bdd-run.')
     if args.validate_only:
         shared, experiments = read_training_settings(args.config)
-        validate_datasets(args.data_dir, {name: dict(shared, **v) for name, v in experiments.items()})
+        sources = ('ACDC',) if args.acdc_only else ('BDD', 'ACDC')
+        validate_datasets(args.data_dir, {name: dict(shared, **v) for name, v in experiments.items()}, sources)
         return
     if args.restore_from:
         progress = restore_pipeline(args.restore_from, args.data_dir)
@@ -185,23 +215,36 @@ def main():
         progress = json.loads(progress_path.read_text(encoding="utf-8"))
     else:
         data_dir = args.data_dir.resolve()
-        for name in ("BDD", "ACDC"):
+        required = ("ACDC",) if args.acdc_only else ("BDD", "ACDC")
+        for name in required:
             if not (data_dir / name / "ACDC.yaml").is_file():
-                parser.error("Prepare both datasets first: python -m src.prepare_two_stage")
+                parser.error("Prepare the datasets first: python -m src.prepare_two_stage")
         shared, experiments = read_training_settings(args.config)
         folder = PROJECT_ROOT / "runs" / "bdd_to_acdc" / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         folder.mkdir(parents=True)
         progress_path = folder / "pipeline.json"
         progress = {"config_file": str(args.config.resolve()), "data_dir": str(data_dir),
+                    "acdc_only": args.acdc_only,
                     "settings": {name: dict(shared, **overrides) for name, overrides in experiments.items()},
                     "stages": {}}
-        if args.bdd_run:
+        if args.acdc_only:
+            progress["stages"]["bdd_pretrain"] = {"status": "skipped"}
+        elif args.bdd_run:
             bdd_checkpoint(args.bdd_run)
             progress["stages"]["bdd_pretrain"] = {"run": str(args.bdd_run.resolve()), "status": "complete"}
-        progress['data_fingerprint'] = validate_datasets(data_dir, progress['settings'])
+        progress['data_fingerprint'] = validate_datasets(data_dir, progress['settings'], required)
         save_progress(progress_path, progress, args.output_dir)
     print(f"Pipeline state: {progress_path}", flush=True)
     data_dir = Path(progress["data_dir"])
+    if progress.get("acdc_only"):
+        coco = progress["settings"]["bdd_pretrain"]["checkpoint"]
+        if not coco or coco == "BDD_STAGE_CHECKPOINT_REQUIRED":
+            raise ValueError("ACDC-only training needs the COCO checkpoint in bdd_pretrain.checkpoint.")
+        fine_settings = dict(progress["settings"]["acdc_finetune"], checkpoint=coco)
+        run_stage("acdc_finetune", fine_settings, data_dir / "ACDC" / "ACDC.yaml",
+                  progress, progress_path, args.output_dir)
+        print("ACDC-only training completed.", flush=True)
+        return
     bdd_run = run_stage("bdd_pretrain", progress["settings"]["bdd_pretrain"], data_dir / "BDD" / "ACDC.yaml",
                         progress, progress_path, args.output_dir)
     fine_settings = dict(progress["settings"]["acdc_finetune"], checkpoint=str(bdd_checkpoint(bdd_run)))

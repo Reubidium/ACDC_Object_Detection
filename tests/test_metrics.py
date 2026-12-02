@@ -1,4 +1,4 @@
-"""Tests for the detection metrics (mAP50-95, mAP50, mAP75, recall)."""
+"""Tests for the detection metrics (mAP50-90, mAP50, mAP75, recall)."""
 
 import pytest
 
@@ -37,8 +37,8 @@ def make_data(shift=0.0):
     return predictions, truth, weather
 
 
-def test_iou_thresholds_cover_the_coco_range():
-    assert IOU_THRESHOLDS[0] == 0.5 and IOU_THRESHOLDS[-1] == 0.95 and len(IOU_THRESHOLDS) == 10
+def test_iou_thresholds_cover_held_out_scoring_range():
+    assert IOU_THRESHOLDS[0] == 0.5 and IOU_THRESHOLDS[-1] == 0.9 and len(IOU_THRESHOLDS) == 9
 
 
 def test_perfect_predictions_score_one_everywhere():
@@ -54,22 +54,22 @@ def test_perfect_predictions_score_one_everywhere():
     assert all(value == -1.0 for value in by_name[("weather", "night")].values())  # no images
 
 
-def test_loose_boxes_lower_map50_95_more_than_map50():
+def test_loose_boxes_lower_map50_90_more_than_map50():
     # A 20 px shift on 100 px boxes gives IoU 0.667: a hit at 0.50, a miss at 0.75 and above.
     rows = compute_average_precision(*make_data(shift=20.0), CLASS_NAMES)
     scores = rows[0][3]
     assert scores["map50"] == pytest.approx(1.0)
     assert scores["map75"] == pytest.approx(0.0)
-    assert 0.0 < scores["map50_95"] < scores["map50"]
+    assert 0.0 < scores["map50_90"] < scores["map50"]
 
 
 def test_table_and_csv_include_every_metric(tmp_path):
     rows = compute_average_precision(*make_data(), CLASS_NAMES)
     table = format_average_precision(rows)
-    assert "mAP50-95" in table and "mAP50" in table and "mAP75" in table and "n/a" in table
+    assert "mAP50-90" in table and "mAP50" in table and "mAP75" in table and "n/a" in table
 
     path = save_average_precision(rows, tmp_path)
     lines = path.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == "group,name,images,map50_95,map50,map75,recall100"
+    assert lines[0] == "group,name,images,map50_90,map50,map75,recall100"
     assert lines[1].startswith("overall,all,2,1.000000")
     assert lines[-1].endswith(",,,,")  # the empty "night" group is blank

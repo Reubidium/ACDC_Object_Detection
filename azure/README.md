@@ -1,13 +1,17 @@
 # Train on Azure Machine Learning
 
-## 40,000-image BDD-to-ACDC job
+## Official BDD-to-ACDC job
 
-The current two-stage workflow uses **40,000 selected official BDD training
-images**, all **10,000 official BDD validation images**, then ACDC-only adaptation
-(1,280 train / 320 validation / 406 held out). It keeps RT-DETRv2-R18, 960 pixels,
-EMA, batch 4/effective 16, warmup plus cosine decay, and the current augmentations.
-Maximum epochs are **20 BDD + 15 ACDC**, with early stopping. Dataset selection is
-deterministic and recorded in `data/RTDETR_TWO_STAGE_40K/BDD/selection.json`.
+The current two-stage workflow uses the **official BDD100K training split** (about
+**69,863 labeled images** of 70,000) and all **10,000 official BDD validation images**,
+then ACDC adaptation on the recording split (1,246 train / 354 validation / 406 test).
+It keeps RT-DETRv2-R18 (`PekingU/rtdetr_v2_r18vd`), EMA off, effective batch 64
+(physical batch 8 on BDD and 4 on ACDC), one learning rate of `1e-4`, a 3-epoch
+warmup, and linear decay. Augmented runs use HSV 0.015 / 0.7 / 0.4 and a 50%
+horizontal flip. There is no image-adaptive RT-DETR front end. BDD uses image
+size **1280**, **30** epochs, and patience **5**. ACDC uses image size **1920**,
+**100** epochs, and patience **10**. Held-out scoring uses IoU 0.50 to 0.90.
+Pass `--acdc-only` to skip BDD and start from the COCO checkpoint.
 
 From the repository root, prepare and check the upload folder:
 
@@ -32,14 +36,14 @@ az ml job create --file azure/two_stage_40k.yml --resource-group my-ml-project -
 ```
 
 The dataset input's local path is relative to the job YAML. Submission uploads
-`data/RTDETR_TWO_STAGE_40K` as a separate data input, then downloads it onto the
+`data/RTDETR_BDD_ACDC` as a separate data input, then downloads it onto the
 compute node before training. `.amlignore` excludes datasets and local runs from
 the code snapshot. For repeated jobs, you can replace the dataset path with a
 registered asset such as `azureml:bdd40k-acdc:1` after registering that same folder.
-This job uses physical batch 4 directly; it does not run the old mixed-data benchmark.
+This job uses physical batch 8 on BDD and 4 on ACDC, accumulated to 64. It does not run the old mixed-data benchmark.
 
 **The Azure timeout is 48 hours.** Azure cancels at that limit even if training
-has not finished; completing all 20+15 epochs within that time is not guaranteed.
+has not finished; completing all 30+100 epochs within that time is not guaranteed.
 Upload, queue, and environment preparation also affect the time until results
 are available. The local job has epoch limits and no wall-clock timeout.
 
@@ -85,12 +89,12 @@ and [named job-output URI syntax](https://learn.microsoft.com/en-us/azure/machin
 To restore downloaded Azure output locally:
 
 ```powershell
-.\.venv\Scripts\python.exe -u -m src.two_stage --restore-from path/to/downloaded/runs --data-dir data/RTDETR_TWO_STAGE_40K --output-dir outputs/restored_bdd40k_run
+.\.venv\Scripts\python.exe -u -m src.two_stage --restore-from path/to/downloaded/runs --data-dir data/RTDETR_BDD_ACDC --output-dir outputs/restored_bdd_run
 ```
 
-Use a separate output folder when restoring. These files are prepared for later
-submission; the 40k job has not been submitted to Azure. The sections below describe
-the older pooled ACDC+BDD job (`azure/job.yml`) and general account/tool setup.
+Use a separate output folder when restoring. Add `--acdc-only` on a new run to skip
+BDD pretraining. The sections below describe the older pooled ACDC+BDD job
+(`azure/job.yml`) and general account/tool setup.
 
 ## Older pooled ACDC + BDD job
 
@@ -100,8 +104,8 @@ gives you monthly Azure credit; the training itself runs in [Azure Machine Learn
 
 ## 1. Portal checklist (do this first)
 
-The current `azure/job.yml` benchmarks physical batches 4 and 8 on the GPU, then starts
-plain RT-DETRv2-R18 at 960 using the faster successful batch (effective batch 16).
+The current `azure/job.yml` trains plain RT-DETRv2-R18 at ACDC image size 1920
+for up to 100 epochs (physical batch 4, effective batch 64).
 Both benchmark candidates are short training runs whose weights are discarded.
 The full registered ACDC + BDD training asset is retained. ACDC validation selects
 checkpoints every epoch; BDD validation runs every five epochs and is logged separately.
@@ -206,9 +210,8 @@ compute: azureml:gpu-cluster          # your Compute cluster name
 path: azureml:acdc-bdd-full-yolo@latest
 ```
 
-The default command is a **3-epoch smoke test** at image size 960. For a real run later, change
-`--epochs 3` to `--epochs 100` (or remove the override so the YAML's 100 is used) and update
-`display_name`.
+The job command uses the YAML budget: ACDC image size 1920 and up to 100 epochs.
+For a short check, add `--epochs 3` and update `display_name`.
 
 `configs/vit_baseline.yaml` already has `cache: false`, which is required for this dataset size.
 

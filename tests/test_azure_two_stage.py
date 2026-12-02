@@ -143,11 +143,14 @@ def test_restore_rejects_different_data_selection(monkeypatch, tmp_path):
 def test_azure_templates_keep_data_separate_and_limit_job_duration():
     for filename in ('two_stage_40k.yml', 'two_stage_40k_resume.yml'):
         job = yaml.safe_load((Path('azure') / filename).read_text())
-        assert job['inputs']['dataset']['path'] == '../data/RTDETR_TWO_STAGE_40K'
+        assert job['inputs']['dataset']['path'] == '../data/RTDETR_BDD_ACDC'
         assert job['outputs']['runs']['mode'] == 'rw_mount'
         assert job['limits']['timeout'] == 48 * 3600
         assert '--output-dir ${{outputs.runs}}' in job['command']
     shared = yaml.safe_load(Path('configs/rtdetr_two_stage.yaml').read_text())
-    assert shared['shared']['epochs'] == 20
-    assert shared['experiments']['acdc_finetune']['epochs'] == 15
-    assert shared['experiments']['bdd_pretrain']['bdd_train_images'] == 40000
+    bdd = shared['experiments']['bdd_pretrain']
+    acdc = shared['experiments']['acdc_finetune']
+    assert bdd['image_size'] == 1280 and bdd['batch_size'] == 8 and bdd['epochs'] == 30 and bdd['patience'] == 5
+    assert acdc['image_size'] == 1920 and acdc['batch_size'] == 4 and acdc['epochs'] == 100 and acdc['patience'] == 10
+    assert shared['shared']['effective_batch_size'] == 64
+    assert 'bdd_train_images' not in bdd

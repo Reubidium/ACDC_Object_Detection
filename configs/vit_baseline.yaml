@@ -1,5 +1,6 @@
 # Transformer baseline: RT-DETRv2 (ResNet-18 backbone).
 # Usage: python -m src.train --config configs/vit_baseline.yaml rtdetr
+#        python -m src.train --config configs/vit_baseline.yaml rtdetr_augmented
 #
 # The shared data/optimization settings must match configs/primary.yaml so the
 # baseline sees the same train/val split and training budget
@@ -10,8 +11,8 @@ shared:
   train_split: 0.8
   image_size: 1920
   batch_size: 1
-  epochs: 150
-  patience: 20
+  epochs: 100
+  patience: 10
   augmentation: false
   effective_batch_size: 16
   optimizer: AdamW
@@ -28,28 +29,33 @@ experiments:
   rtdetr:
     model: rtdetr
     checkpoint: PekingU/rtdetr_v2_r18vd
-    backbone_learning_rate: 0.00001
-    lr_schedule: cosine
-    warmup_steps: 2000
-    min_lr_ratio: 0.1
+    lr_schedule: linear
+    warmup_epochs: 3.0
     max_grad_norm: 0.1
     deterministic: false
     batch_size: 4
-    image_size: 960
-    image_adaptive: false
-    use_ema: true
-    ema_decay: 0.9999
-    ema_warmup_updates: 2000
+    effective_batch_size: 64
+    use_ema: false
     validation_source: acdc
     bdd_validation_every: 5
-    fog_oversample: 10
+    fog_oversample: 1
+
+  rtdetr_augmented:
+    model: rtdetr
+    checkpoint: PekingU/rtdetr_v2_r18vd
+    lr_schedule: linear
+    warmup_epochs: 3.0
+    max_grad_norm: 0.1
+    deterministic: false
+    batch_size: 4
+    effective_batch_size: 64
+    use_ema: false
+    validation_source: acdc
+    bdd_validation_every: 5
+    fog_oversample: 1
     augmentation: true
     augmentation_settings:
+      hsv_h: 0.015
+      hsv_s: 0.7
+      hsv_v: 0.4
       fliplr: 0.5
-      scale: 0.0
-      color_jitter: 0.5
-      color_jitter_conditions: [night, rain]
-      brightness: 0.2
-      contrast: 0.2
-      saturation: 0.3
-      hue: 0.02

@@ -10,8 +10,8 @@
 $schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
 type: command
 experiment_name: acdc-adverse-weather
-display_name: rtdetr-960-t4
-description: Benchmark batches 4 and 8, then train plain RT-DETRv2-R18 at 960 with ACDC checkpoint selection.
+display_name: rtdetr-acdc-1920-t4
+description: Train plain RT-DETRv2-R18 at ACDC image size 1920 for up to 100 epochs.
 
 code: ..
 environment: azureml:acdc-object-detection:1

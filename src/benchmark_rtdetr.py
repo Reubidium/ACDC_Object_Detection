@@ -53,8 +53,7 @@ def measure(settings, dataset_yaml, batch_size):
                         num_workers=settings["dataloader_workers"], collate_fn=collate_rtdetr,
                         pin_memory=True)
     device = torch.device("cuda")
-    model = prepare_rtdetr(settings["checkpoint"], names,
-                           image_adaptive=settings.get("image_adaptive", False)).to(device).train()
+    model = prepare_rtdetr(settings["checkpoint"], names).to(device).train()
     optimizer = build_rtdetr_optimizer(model, settings)
     ema = build_rtdetr_ema(model, settings)
     scaler = torch.amp.GradScaler("cuda", enabled=settings["amp"])

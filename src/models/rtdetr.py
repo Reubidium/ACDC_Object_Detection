@@ -91,20 +91,6 @@ def load_rtdetr_model(checkpoint, class_names):
     return model
 
 
-def prepare_rtdetr(checkpoint, class_names, image_adaptive=False):
-    """Load RT-DETR and, when requested, the image-adaptive front end.
-
-    A fresh front end starts near the identity. A checkpoint that already contains
-    ``ia_frontend.pt`` restores those trained filter weights.
-    """
-    detector = load_rtdetr_model(checkpoint, class_names)
-    if not image_adaptive:
-        return detector
-    model = IARTDetr(detector)
-    weights = Path(checkpoint) / FRONTEND_WEIGHTS
-    if weights.is_file():
-        model.ia_frontend.load_state_dict(torch.load(weights, map_location="cpu", weights_only=True))
-        print(f"Loaded image-adaptive front end from {weights}", flush=True)
-    else:
-        print("Image-adaptive front end starts near identity.", flush=True)
-    return model
+def prepare_rtdetr(checkpoint, class_names):
+    """Load RT-DETRv2 with the ACDC class heads. Image adaptation belongs to IA-YOLO."""
+    return load_rtdetr_model(checkpoint, class_names)

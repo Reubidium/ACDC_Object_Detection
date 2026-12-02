@@ -1,10 +1,14 @@
 # RT-DETRv2 (ViT baseline)
 
 The transformer detector for the ACDC adverse-weather detection project.
-The current workflow trains on 40,000 selected BDD images, then fine-tunes on ACDC
-at 960 pixels, without the adaptive front end or scale enlargement. Stage 1 selects
-checkpoints on BDD validation; stage 2 selects them on ACDC validation.
-Historical pooled validation results are not directly comparable with these ACDC-only scores.
+The current workflow trains on the official BDD100K split at 1280 pixels, then
+fine-tunes on the ACDC recording split at 1920 pixels. RT-DETRv2-S stays
+`PekingU/rtdetr_v2_r18vd`. Image adaptation belongs to IA-YOLO, not RT-DETR.
+Stage 1 selects checkpoints on the official BDD validation set; stage 2 selects
+them on the 354-image ACDC recording validation set. Held-out scoring on the 406
+test images uses IoU 0.50 to 0.90. An ACDC-only run skips stage 1 and starts from
+the COCO checkpoint. Historical pooled results used IoU 0.50 to 0.95 and are not
+directly comparable.
 
 ## Current faster training setup
 
@@ -21,17 +25,16 @@ Prepare the stage datasets once:
 python -u -m src.prepare_two_stage
 ```
 
-This creates `data/RTDETR_TWO_STAGE_40K/BDD/ACDC.yaml` with 40,000 selected official BDD train
-and all 10,000 official validation images. The seed-8 selection contains 14,000
-night, 5,000 rain, 5,000 snow, 130 fog, and 15,870 other-condition images. Within
-groups, weighted sampling favors images with less common classes. Clear/daytime
-and negative images remain eligible. IDs and a hash are saved in `BDD/selection.json`. BDD test
-images are not used. Existing label discovery chooses the available detection labels.
-Only the eight classes shared with ACDC are exported, with the same class IDs.
-Original JPEGs are hard-linked where possible, otherwise copied without re-encoding.
-Do not edit exported image bytes: hard links share their contents with the originals.
-The ACDC export contains 1,280 training, 320 validation, and 406 held-out evaluation
-images, preserving this project's seed-8 weather-stratified 80/20 split. It contains
+This creates `data/RTDETR_BDD_ACDC/BDD/ACDC.yaml` with every labeled official BDD
+training image (about 69,863 of 70,000) and all 10,000 official validation images.
+There is no 40,000-image subset. BDD test images are not used. Existing label
+discovery chooses the available detection labels. Only the eight classes shared
+with ACDC are exported, with the same class IDs. Original JPEGs are hard-linked
+where possible, otherwise copied without re-encoding. Do not edit exported image
+bytes: hard links share their contents with the originals. The ACDC export contains
+1,246 training, 354 validation, and 406 held-out evaluation images. Validation is
+one recording per weather held out of official train (`0476` fog, `0351` night,
+`0402` rain, `0122` snow). Test is the labeled official validation set. It contains
 no BDD images. No existing dataset or historical run is overwritten.
 
 Start both stages in sequence:
@@ -40,28 +43,21 @@ Start both stages in sequence:
 python -u -m src.two_stage --output-dir outputs/my_bdd40k_run
 ```
 
-Stage 1 starts from COCO-pretrained `PekingU/rtdetr_v2_r18vd`, with up to 20 epochs,
-patience 8, detector/backbone learning rates `1e-4`/`1e-5`, and 2,000 warmup updates.
-Its full official BDD validation split selects the best checkpoint each epoch.
-Stage 2 automatically loads that best checkpoint, creates a fresh optimizer and
-schedule, and trains only on ACDC for up to 15 epochs (patience 5), with rates
-`1e-5`/`1e-6` and 80 warmup updates. ACDC validation selects its best model.
-Both stages use 960 pixels, batch 4 (effective 16), cosine decay to 10% of peak,
-horizontal flips and mild night/rain color jitter; scale jitter and adaptive filters
-are off. Stage 2 is a new fine-tuning run, not a resume of BDD's optimizer state.
+Stage 1 starts from COCO-pretrained `PekingU/rtdetr_v2_r18vd` at image size 1280,
+with up to 30 epochs and patience 5. Stage 2 automatically loads that best
+checkpoint, creates a fresh optimizer and schedule, and trains only on ACDC at
+image size 1920 for up to 100 epochs and patience 10. Both stages use AdamW at
+`1e-4` for the whole detector, including the backbone. Warmup lasts 3 epochs, then
+the learning rate decays linearly to 0. ACDC validation selects its best model.
+BDD uses physical batch 8 at 1280. ACDC uses physical batch 4 at 1920. Both accumulate gradients to an effective batch of 64.
+Augmented runs use HSV gains 0.015 / 0.7 / 0.4 and a 50% horizontal flip. Baseline
+runs leave augmentation off. Scale jitter, night/rain ColorJitter, and the
+image-adaptive front end are not used. Stage 2 is a new fine-tuning run, not a
+resume of BDD's optimizer state.
 
-EMA is enabled in both stage configs and in the single-stage RT-DETR experiment:
-`use_ema: true`, `ema_decay: 0.9999`, `ema_warmup_updates: 2000`.
-Its decay ramps up over successful optimizer updates. It updates once per optimizer
-step, after accumulation, and skips AMP-overflow updates. Validation, patience, and
-`best_model` use the averaged detector. `last_model` retains the raw training weights;
-`last_model/training_state.pt` additionally saves EMA weights, update count, decay,
-and warmup so both models resume together. Thus stage 2 initializes from stage 1's
-best EMA detector, then starts a fresh EMA history. Averaging adds an extra model
-copy in memory and a small amount of computation per optimizer step.
-The Azure batch benchmark includes EMA's memory and update cost.
-Older saved configurations without `use_ema` continue without EMA. An EMA-enabled
-resume requires its EMA state; it does not silently start a new average mid-run.
+EMA is off for new runs (`use_ema: false`), matching the finished main RT-DETR
+experiments. Older saved configurations that enabled EMA still resume with their
+saved EMA state.
 
 The runner prints `runs/bdd_to_acdc/<timestamp>/pipeline.json`. This records the
 stage run paths and snapshots their settings. Resume an interrupted pipeline with:
@@ -84,33 +80,30 @@ with markers written after copying. Restore ignores partial snapshots and rewrit
 dataset/checkpoint paths for the new machine:
 
 ```text
-python -u -m src.two_stage --restore-from outputs/my_bdd40k_run --data-dir data/RTDETR_TWO_STAGE_40K --output-dir outputs/restored_bdd40k_run
+python -u -m src.two_stage --restore-from outputs/my_bdd_run --data-dir data/RTDETR_BDD_ACDC --output-dir outputs/restored_bdd_run
 ```
 
 Restores repeat any unfinished epoch, preserving optimizer, scheduler, scaler and
-EMA state from the latest valid epoch. A first complete epoch is required for a
-resumable checkpoint. Use different source/destination output folders. The
+optimizer and scheduler state from the latest valid epoch. A first complete epoch
+is required for a resumable checkpoint. Use different source/destination output folders. The
 Azure job templates `azure/two_stage_40k.yml` and `azure/two_stage_40k_resume.yml`
 use mounted snapshots and a 48-hour cancellation limit. This limit does not
 guarantee the entire pipeline finishes within 48 hours. Local training has no
 wall-clock timeout.
 
-`configs/vit_baseline.yaml` overrides the shared defaults with `image_size: 960`,
-`batch_size: 4`, `image_adaptive: false`, `validation_source: acdc`,
-`bdd_validation_every: 5`, and augmentation `scale: 0.0`.
-The effective batch remains 16. Training keeps all exported ACDC and BDD images;
-the train/validation/test assignments are unchanged. Existing fog oversampling stays enabled.
+`configs/vit_baseline.yaml` defines `rtdetr` (augmentation off) and
+`rtdetr_augmented` (HSV + flip). Both use physical batch 4, effective batch 64,
+image size 1920, 100 epochs, and patience 10, with ACDC validation for checkpoint
+selection.
 
-New runs use linear warmup for 2,000 optimizer updates followed by cosine decay.
-The detector peak learning rate is `1e-4`; the backbone peak is `1e-5`.
-Both groups share one multiplier, decaying to 10% of their peaks (`1e-5` and `1e-6`).
+New runs use one learning rate, `1e-4`, for the whole detector. Warmup lasts 3
+epochs and is converted to optimizer steps from the dataset size. The rate then
+decays linearly to 0.
 The scheduler advances after successful optimizer updates, including gradient accumulation,
-and its state is saved in `training_state.pt`. `training.csv` records detector and backbone
-learning rates at the start of each epoch. Existing saved runs without the new optimizer
-settings retain their single learning rate, original warmup, and linear decay when resumed.
-Cosine warmup must be shorter than the total run; for tiny datasets or short smoke tests,
-lower `warmup_steps` in a separate config. These single-stage settings are separate
-from the BDD/ACDC pipeline configuration described above.
+and its state is saved in `training_state.pt`. `training.csv` records the learning rate at
+the start of each epoch. A saved run keeps the optimizer settings stored in its own
+configuration. These single-stage settings use the same AdamW rate, 3-epoch warmup, and
+linear decay as the BDD/ACDC pipeline.
 
 ACDC validation runs every epoch and controls `best_model`, patience, `training.csv`,
 and the validation curve. BDD validation runs every fifth epoch and writes
@@ -125,7 +118,7 @@ python -u -m src.benchmark_rtdetr --config configs/vit_baseline.yaml --dataset-y
 ```
 
 Each candidate uses a fresh process and real training images at the configured resolution,
-with forward/backward passes, AMP, gradient clipping, AdamW, and effective batch 16.
+with forward/backward passes, AMP, gradient clipping, AdamW, and effective batch 64.
 Two optimizer updates warm up the model; eight more measure throughput. Benchmark
 weights are discarded. The fastest successful candidate is passed to a fresh training run.
 The output directory contains `batch_benchmark.json` and separate candidate logs.
@@ -148,10 +141,11 @@ use the merged run `configuration.json` for the actual settings of a particular 
 ## Run it
 
 ```text
-python -m src.data --bdd100k --output-dir data/ACDC_BDD_YOLO        # ACDC + BDD100K adverse pool (optional)
-python -m src.train --config configs/vit_baseline.yaml rtdetr                       # ACDC only (data/ACDC_YOLO)
-python -m src.train --config configs/vit_baseline.yaml rtdetr --dataset-yaml data/ACDC_BDD_YOLO/ACDC.yaml --image-size 960
-python -m src.train --config configs/vit_baseline.yaml rtdetr --epochs 3 --image-size 960   # short test run
+python -m src.data                                                 # ACDC recording split (data/ACDC_YOLO)
+python -m src.train --config configs/vit_baseline.yaml rtdetr      # ACDC only (data/ACDC_YOLO)
+python -m src.two_stage                                            # official BDD, then ACDC
+python -m src.two_stage --acdc-only                                # skip BDD; start from COCO
+python -m src.train --config configs/vit_baseline.yaml rtdetr --epochs 3   # short test run at image size 1920
 python -m src.evaluate runs/rtdetr/<timestamp>                                      # test scores and report
 ```
 
@@ -168,27 +162,25 @@ baseline sees the same split and training budget as the YOLO experiments.
 | `checkpoint` | `PekingU/rtdetr_v2_r18vd` | Pretrained weights to fine-tune. Any RT-DETRv2 checkpoint works, for example `PekingU/rtdetr_v2_r50vd`. |
 | `seed` | 8 | Split seed and training seed. |
 | `train_split` | 0.8 | 80% train / 20% val of the pooled images. The test set is the official ACDC val split (406 images). |
-| `image_size` | 1920 | Long side in pixels; the aspect ratio is kept. **Use 960 or less on the Quadro P4000.** |
+| `image_size` | 1920 | ACDC long side in pixels; the aspect ratio is kept. BDD pretraining uses 1280. |
 | `batch_size` | 1 | Images per step. |
-| `effective_batch_size` | 16 | Gradient accumulation: an optimizer step every `16 / batch_size` batches. |
+| `effective_batch_size` | 64 for RT-DETR | Optimizer step after enough physical batches to reach 64 images. BDD physical batch is 8; ACDC physical batch is 4. |
 | `epochs` | 100 | Maximum epochs. |
-| `patience` | 20 | Stop after this many epochs without a better validation mAP50-95. |
+| `patience` | 10 | Stop after this many ACDC epochs without a better validation mAP50-95. BDD patience is 5. |
 | `optimizer` | AdamW | The only optimizer the RT-DETR trainer supports. |
 | `learning_rate` | 0.0001 | One rate for the whole model, including the backbone. |
 | `weight_decay` | 0.0005 | AdamW weight decay. |
-| `warmup_steps` | 270 | Optimizer steps of linear learning-rate warmup, then linear decay to 0 at the last epoch. |
+| `warmup_epochs` | 3 | Linear warmup for 3 epochs, then linear decay to 0. The step count follows the dataset size. |
 | `max_grad_norm` | 0.1 | Gradient clipping. |
-| `augmentation` | true (under `rtdetr`) | Flip, scale jitter, and mild color jitter on night/rain. Validation stays unaugmented. |
-| `fog_oversample` | 10 | Train sampler weight for fog images (others stay 1). Raises fog’s share of each epoch. |
+| `augmentation` | false on `rtdetr`; true on `rtdetr_augmented` | Augmented runs use HSV 0.015 / 0.7 / 0.4 and `fliplr` 0.5 only. |
 | `amp` | true | Mixed precision (float16) on CUDA with a gradient scaler. |
 | `cache` | `false` | Do not keep decoded images in RAM. Use `ram` only for small exports (ACDC alone or the capped BDD100K pool); the full export has too many images. |
 | `dataloader_workers` | 4 | Only used when `cache` is off. |
 | `deterministic` | false | Overrides the shared `true`: the transformers training ops are not all deterministic. |
 | `device` | `auto` | CUDA when available, otherwise CPU. MPS is not used for RT-DETR. |
 
-`warmup_steps: 270` was chosen for 90 optimizer steps per epoch (1,440 images / 16) over 3 epochs. With 1,280 ACDC
-training images (80 steps per epoch) or the pooled set (about 250 steps per epoch) it is still a sensible short
-warmup, but change it if you want warmup to span a fixed number of epochs.
+`warmup_epochs: 3` is the same warmup used for the finished runs. The trainer converts
+it to optimizer steps after it knows how many updates fit in one epoch.
 
 ## Model configuration
 
@@ -236,14 +228,14 @@ These values come from the pretrained checkpoint's configuration and are not set
   Padding only on those sides means box coordinates do not shift.
 - Converts normalized YOLO boxes to COCO pixel boxes, then to the processor's normalized center format.
 - Light train augmentation when enabled: horizontal flip; long-side scale jitter in
-  `[image_size*(1-scale), image_size*(1+scale)]`; mild `ColorJitter` on night/rain filenames only.
-- `fog_oversample` uses a weighted sampler so scarce fog images are drawn more often each epoch.
+  HSV and flip when augmentation is enabled.
 - Validation is never augmented. `RTDetrImageProcessor` uses `do_resize=False` and `do_pad=False`.
 
 ## Training loop (`train_rtdetr`)
 
-- Each epoch trains on the train split, then computes validation mAP50-95 and mAP50 (torchmetrics, IoU 0.50 to 0.95).
-- The checkpoint with the best validation mAP50-95 is saved to `best_model/` (model and processor).
+- Each epoch trains on the train split, then computes validation mAP for checkpoint selection on the BDD or ACDC validation set.
+- The checkpoint with the best validation score is saved to `best_model/` (model and processor).
+- Held-out evaluation of the 406 test images uses IoU 0.50 to 0.90 (`mAP50-90`).
 - Every finished epoch also overwrites `last_model/` (weights, processor, and `training_state.pt` with
   optimizer / scheduler / scaler / epoch). If a long run is interrupted after an epoch completes,
   continue it with `python -m src.train --resume runs/rtdetr/<timestamp>`.
@@ -273,7 +265,7 @@ These values come from the pretrained checkpoint's configuration and are not set
 ## Evaluation
 
 `python -m src.evaluate` loads `best_model/`, predicts the 406 ACDC test images at the trained `image_size` with a
-score threshold of 0.001, and reports mAP50-95, mAP50, mAP75 and recall overall, per class and per weather.
+score threshold of 0.001, and reports mAP50-90, mAP50, mAP75 and recall overall, per class and per weather.
 
 ## Hardware notes (Quadro P4000, 8 GB)
 
@@ -284,10 +276,9 @@ score threshold of 0.001, and reports mAP50-95, mAP50, mAP75 and recall overall,
 
 ## Training later for adverse weather
 
-1. Export the pool: `python -m src.data --bdd100k --output-dir data/ACDC_BDD_YOLO`.
-2. Train with `--dataset-yaml data/ACDC_BDD_YOLO/ACDC.yaml`, starting with `--epochs 3 --image-size 960` as a smoke test.
-3. Compare against the ACDC-only run with `python -m src.report runs/<a> runs/<b>`.
+1. Export the official BDD split and the ACDC recording split: `python -m src.prepare_two_stage`.
+2. Train BDD, then fine-tune ACDC: `python -m src.two_stage`. Use `--acdc-only` to skip BDD.
+3. Compare finished runs with `python -m src.report runs/<a> runs/<b>`.
 
-`image_adaptive: true` on the `rtdetr` experiment trains `ImageAdaptiveCNN` jointly in front of the detector.
-Defog runs only on filenames that start with `fog_`. The front-end weights are saved as `ia_frontend.pt` beside
-the detector. Use the separate two-stage runner above for ACDC-only adaptation.
+Image adaptation belongs to IA-YOLO. RT-DETR stays a plain `PekingU/rtdetr_v2_r18vd`
+detector. Use the two-stage runner above for BDD pretraining and ACDC adaptation.

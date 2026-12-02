@@ -7,7 +7,7 @@ import pytest
 import torch
 from torch import nn
 
-from src.optimization import build_rtdetr_optimizer, build_rtdetr_scheduler
+from src.optimization import build_rtdetr_optimizer, build_rtdetr_scheduler, resolve_warmup_steps
 
 
 def settings(**overrides):
@@ -84,6 +84,25 @@ def test_checkpoint_restores_next_learning_rates_and_adam_state():
         assert restored_scheduler.get_last_lr() == pytest.approx(scheduler.get_last_lr())
         for actual, expected in zip(restored.parameters(), network.parameters(), strict=True):
             torch.testing.assert_close(actual, expected)
+
+
+def test_warmup_epochs_scale_with_the_dataset_and_decay_linearly_to_zero():
+    assert resolve_warmup_steps({"warmup_epochs": 3, "warmup_steps": 2000}, 10) == 30
+    assert resolve_warmup_steps({"warmup_steps": 80}, 10) == 80
+    with pytest.raises(ValueError, match="warmup_epochs"):
+        resolve_warmup_steps({"warmup_epochs": -1}, 10)
+    config = {"learning_rate": 1e-4, "weight_decay": 5e-4, "lr_schedule": "linear", "warmup_steps": 3}
+    network = model()
+    optimizer = build_rtdetr_optimizer(network, config)
+    scheduler = build_rtdetr_scheduler(optimizer, config, 9)
+    observed = [optimizer.param_groups[0]["lr"]]
+    for _ in range(9):
+        update(network, optimizer, scheduler)
+        observed.append(optimizer.param_groups[0]["lr"])
+    assert len(optimizer.param_groups) == 1
+    assert observed[0] == 0
+    assert observed[3] == pytest.approx(1e-4)
+    assert observed[9] == pytest.approx(0)
 
 
 def test_old_run_settings_keep_single_group_and_linear_decay():

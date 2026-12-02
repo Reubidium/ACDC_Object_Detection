@@ -5,6 +5,19 @@ epoch CSVs, and evaluation reports. Experiment 1 has recorded training results.
 Experiment 2 started locally on 28 November 2026. Its BDD stage is running;
 no completed-epoch results are available for that stage at this snapshot.
 
+The tables below record those runs, including the 640 and 960 trainings, the
+image-adaptive RT-DETR variant, and the 20-epoch BDD plus 15-epoch ACDC plan.
+Those held-out scores used IoU 0.50 to 0.95. New runs use a different method:
+the official BDD100K split (about 69,863 labeled training images and 10,000
+validation images) at image size 1280 for 30 epochs, patience 5, then the ACDC
+recording split (1,246 train / 354 validation / 406 test) at image size 1920 for
+100 epochs, patience 10. Augmented runs keep HSV gains 0.015 / 0.7 / 0.4 and a
+50% horizontal flip. Baseline runs leave augmentation off. RT-DETR stays
+`PekingU/rtdetr_v2_r18vd` with no image-adaptive front end. Checkpoints are
+chosen on the official BDD validation set and the 354-image ACDC recording
+validation set. Held-out scoring on the 406 test images uses IoU 0.50 to 0.90.
+`--acdc-only` skips the BDD stage.
+
 Recorded results include the [completed full local runs](#completed-full-local-training-at-640),
 the [Azure 1280 training run](#azure-training-at-1280), and the
 [latest local 960 run](#latest-executed-run-plain-detector-at-960).
@@ -250,7 +263,9 @@ To resume the recorded 960 run, when it is not already running:
 ## Experiment 2: BDD pretraining -> ACDC-only fine-tuning
 
 Status: **BDD stage started locally on 28 November 2026; results pending**.
-Configuration: [configs/rtdetr_two_stage.yaml](configs/rtdetr_two_stage.yaml).
+The table below records that run: 960 pixels, 20 BDD epochs, and 15 ACDC epochs.
+The config file now uses BDD image size 1280 for 30 epochs (patience 5) and ACDC
+image size 1920 for 100 epochs (patience 10).
 Runner: [src/two_stage.py](src/two_stage.py).
 
 The initial 70,000-image trial (30 BDD / 20 ACDC epochs) was stopped during its

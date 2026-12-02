@@ -238,12 +238,10 @@ def train_yolo(settings, dataset_yaml, run_directory):
 
 
 def _forward_rtdetr(model, pixels, labels, batch, device):
-    """Run RT-DETR, passing the fog mask only when the adaptive front end is attached."""
+    """Run plain RT-DETRv2. Image adaptation belongs to IA-YOLO, not this trainer."""
     arguments = {"pixel_values": pixels}
     if labels is not None:
         arguments["labels"] = labels
-    if getattr(model, "ia_frontend", None) is not None and "fog" in batch:
-        arguments["fog_mask"] = batch["fog"].to(device, non_blocking=True)
     return model(**arguments)
 
 
@@ -383,7 +381,7 @@ def train_rtdetr(settings, dataset_yaml, run_directory, resume=False, output_roo
         weather_condition_from_filename,
     )
     from .models.rtdetr import prepare_rtdetr
-    from .optimization import build_rtdetr_optimizer, build_rtdetr_scheduler
+    from .optimization import build_rtdetr_optimizer, build_rtdetr_scheduler, resolve_warmup_steps
     from .ema import build_rtdetr_ema
 
     if settings["optimizer"].lower() != "adamw":
@@ -426,12 +424,10 @@ def train_rtdetr(settings, dataset_yaml, run_directory, resume=False, output_roo
             flush=True,
         )
     if train_augmentation:
-        conditions = ",".join(train_augmentation["color_jitter_conditions"]) or "(none)"
         print(
-            f"Train augmentation: fliplr={train_augmentation['fliplr']}, "
-            f"scale={train_augmentation['scale']}, "
-            f"color_jitter={train_augmentation['color_jitter']} on [{conditions}] "
-            f"(validation unaugmented).",
+            f"Train augmentation: hsv=({train_augmentation['hsv_h']}, "
+            f"{train_augmentation['hsv_s']}, {train_augmentation['hsv_v']}), "
+            f"fliplr={train_augmentation['fliplr']} (validation unaugmented).",
             flush=True,
         )
     print(f"Train images: {len(train_dataset):,} | Validation images: {len(val_dataset):,}", flush=True)
@@ -497,16 +493,18 @@ def train_rtdetr(settings, dataset_yaml, run_directory, resume=False, output_roo
         resume_state = load_training_state(state_path, device)
 
     checkpoint = last_checkpoint if resume_state else settings["checkpoint"]
-    image_adaptive = bool(settings.get("image_adaptive", False))
     print(f"Loading RT-DETR weights from {checkpoint}…", flush=True)
-    model = prepare_rtdetr(checkpoint, class_names, image_adaptive=image_adaptive).to(device)
+    model = prepare_rtdetr(checkpoint, class_names).to(device)
     optimizer = build_rtdetr_optimizer(model, settings)
     accumulation = settings["effective_batch_size"] // settings["batch_size"]
     updates_per_epoch = math.ceil(len(train_loader) / accumulation)
+    settings["warmup_steps"] = resolve_warmup_steps(settings, updates_per_epoch)
     scheduler = build_rtdetr_scheduler(optimizer, settings, updates_per_epoch * settings["epochs"])
+    warmup_epochs = settings.get("warmup_epochs")
+    warmup_label = f"{warmup_epochs:g} epochs, " if warmup_epochs is not None else ""
     print(
-        f"LR schedule: {settings.get('lr_schedule', 'linear')}; warmup {settings['warmup_steps']:,} "
-        f"optimizer updates; total {updates_per_epoch * settings['epochs']:,}; "
+        f"LR schedule: {settings.get('lr_schedule', 'linear')}; warmup {warmup_label}"
+        f"{settings['warmup_steps']:,} optimizer updates; total {updates_per_epoch * settings['epochs']:,}; "
         f"minimum multiplier {settings.get('min_lr_ratio', 0.0):g}.",
         flush=True,
     )

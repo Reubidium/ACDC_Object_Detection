@@ -19,12 +19,15 @@ training times, and local/Azure artifacts are in [README_EXPERIMENTS.md](README_
 | Latest local plain RT-DETR, 960 | 20; stopped during epoch 21 to switch workflows | 31.14% | ACDC only | **27.82%** |
 
 These are detection AP scores, not classification accuracy. Pooled and ACDC-only
-validation scores are not directly comparable. The new BDD-to-ACDC two-stage
-workflow switched locally to **40,000 selected BDD training images -> ACDC** on
-28 November 2026; its BDD stage is running and results are pending. The plan is
-20 BDD epochs followed by 15 ACDC epochs, with early stopping. See the
-[Azure job instructions](azure/README.md#40000-image-bdd-to-acdc-job) to submit the same
-workflow later or continue from its completed local checkpoints.
+validation scores are not directly comparable. The recorded runs above used the
+mixed pool or the 40,000-image BDD subset. The code now trains on the official
+BDD100K split first (about 69,863 labeled training images and 10,000 validation
+images) at image size 1280 for up to 30 epochs, patience 5, then fine-tunes on
+the ACDC recording split (1,246 / 354 / 406) at image size 1920 for up to 100
+epochs, patience 10. Augmented runs use HSV + flip only. RT-DETR has no
+image-adaptive front end. Held-out scoring uses IoU 0.50 to 0.90. An ACDC-only
+run skips the BDD stage and uses that ACDC schedule. See the
+[Azure job instructions](azure/README.md#official-bdd-to-acdc-job).
 The adaptive 640 and plain 960 held-out scores were measured on 27 November 2026.
 The copied Azure folder contains logs and an epoch CSV, but no checkpoint weights
 for held-out evaluation; its validation score is already recorded in the table.
@@ -139,8 +142,8 @@ Install the pinned packages from `requirements.txt`, then run everything from th
 ```text
 python -m src.data                                          # export data/ACDC_YOLO
 python -m src.train --config configs/primary.yaml ia_yolo   # or plain_yolo, yolo_augmented, --all
-python -m src.train --config configs/vit_baseline.yaml rtdetr
-python -m src.train --config configs/vit_baseline.yaml rtdetr --dataset-yaml data/ACDC_BDD_YOLO/ACDC.yaml --image-size 960   # RT-DETR on ACDC + BDD100K
+python -m src.train --config configs/vit_baseline.yaml rtdetr   # ACDC only, image size 1920, 100 epochs
+python -m src.two_stage                                          # BDD at 1280, then ACDC at 1920
 python -m src.evaluate runs/<experiment>/<timestamp>        # test scores: mAP50-95, mAP50, mAP75, recall (overall, per class, per weather) -> evaluation/average_precision.csv
 python -m src.report runs/<a> runs/<b>                       # compare evaluated runs side by side
 python -m pytest                                            # unit tests
@@ -166,53 +169,37 @@ portal checklist (workspace, GPU compute, data upload) and the submit commands. 
 `python -m src.report runs/<a> runs/<b> ...` compares runs that were already evaluated and writes
 `figures/comparison/comparison.md` and `comparison.png` (mAP50-95 overall and per weather).
 
-### Optional: add BDD100K training data
+### Data splits
 
-ACDC alone is small (1,600 labeled training images). BDD100K adds many more adverse-condition driving images.
-Download it from [dl.cv.ethz.ch/bdd100k/data](https://dl.cv.ethz.ch/bdd100k/data/) (see the
-[BDD100K download page](https://doc.bdd100k.com/download.html); downloading means accepting its license). Get
-**100K Images** (5.3 GB) and **Detection 2020 Labels** (53 MB). If the 2020 labels archive is unavailable, the
-**Labels** archive (2018, 107 MB) also works. Extract them into `data/BDD100K/`, so that you have
-`data/BDD100K/images/100k/{train,val}/*.jpg` (or `data/BDD100K/100k/{train,val}/*.jpg`) and
-`data/BDD100K/labels/det_{train,val}.json`. The 2018 labels also work: `bdd100k_labels_images_*.json`, or the
-per-image `100k/{train,val}/*.json` files that the 2018 "Labels" zip extracts (next to the JPEGs). Reading 80,000
-per-image files is slow, so the first load writes `bdd100k_boxes_{train,val}.json` into `data/BDD100K/`
-and reuses it afterwards (delete it to rebuild).
+ACDC's official labeled train set has 1,600 images (400 per weather). One whole recording
+from each weather is held out of that set for validation, so frames from the same drive
+do not appear in both train and validation. Those recordings are fog `0476`, night `0351`,
+rain `0402`, and snow `0122` (354 images). The remaining 1,246 official-train images are
+the training set. The test set is the official labeled validation split (406 images:
+100 fog, 106 night, 100 rain, 100 snow). The official unlabeled test split is not used.
 
-Check how many images are usable with `python -m src.bdd100k_stats` or `python -m pytest tests/test_bdd100k.py -k Real`.
-Then export with:
+BDD is not mixed into that ACDC export. Pretraining uses the official BDD100K split:
+about 69,863 labeled training images (the detection file lists 70,000 images, and images
+without a label record are skipped) and 10,000 official validation images, including
+clear daytime. Download BDD100K from [dl.cv.ethz.ch/bdd100k/data](https://dl.cv.ethz.ch/bdd100k/data/)
+(see the [BDD100K download page](https://doc.bdd100k.com/download.html)). Get **100K Images**
+and **Detection 2020 Labels**, and extract them so `data/BDD100K/` contains
+`images/100k/{train,val}/*.jpg` and `labels/det_{train,val}.json`.
 
 ```text
-python -m src.data --bdd100k                       # defaults: up to 1000 train / 100 val images per condition
-python -m src.data --bdd100k --bdd-train-per-condition 0   # 0 = use every matching image
-python -m src.data --bdd100k --output-dir data/ACDC_BDD_YOLO   # keep the ACDC-only export separate
-python -m src.train ia_yolo --dataset-yaml data/ACDC_BDD_YOLO/ACDC.yaml --epochs 3
+python -m src.data                                      # ACDC recording split -> data/ACDC_YOLO
+python -m src.prepare_two_stage                         # official BDD + ACDC recording split
+python -m src.two_stage                                 # train BDD, then fine-tune ACDC
+python -m src.two_stage --acdc-only                     # ACDC only, starting from COCO
 ```
-
-- Only images whose BDD100K weather is foggy, rainy or snowy, or that were taken at night, are used.
-  They are labeled as ACDC's `fog`, `rain`, `snow` and `night` (weather wins over night).
-- Only the eight classes shared with ACDC are kept (traffic lights and signs are dropped). Crowd and tiny boxes are skipped.
-- BDD100K train and val images are both drawn into one pool with the ACDC training images, and the pool is
-  split 80 / 20 (`train_split` in the config) into train and validation, separately for each weather condition
-  and each source. The test split stays the official labeled ACDC validation set, so results remain on ACDC only.
-- Images are exported as PNG named `<condition>_bdd_<split>_<name>.png`, so the IA-YOLO fog handling still works.
-- The mix used is recorded in `export_info.json` inside the export folder.
-- Changing the data mix needs a new `--output-dir`, because the export guard refuses to reuse a folder with other files.
-
-`IA_YOLO12_Pilot.ipynb` still runs the original pilot experiment and now imports from `src/`.
-
-The project uses these labeled images:
 
 | Project split | Source | Images |
 |---|---|---:|
-| Training | 80% of the pool (ACDC training images, plus BDD100K if exported) | 1,280 (ACDC only) |
-| Validation | The other 20% of the same pool | 320 (ACDC only) |
-| Test | Official labeled adverse-condition validation split | 406 |
-
-ACDC alone gives 320 training and 80 validation images per weather condition. With the default BDD100K caps
-(1,000 train + 100 val images per condition) the pool is 5,043 images: 4,034 training and 1,009 validation.
-Fog is limited by what BDD100K has (130 train + 13 val foggy images), so the other conditions get more images than fog.
-The official unlabeled test split and normal reference images are excluded.
+| ACDC training | Official train, minus one recording per weather | 1,246 |
+| ACDC validation | Held-out recordings `0476`, `0351`, `0402`, `0122` | 354 |
+| ACDC test | Official labeled validation split | 406 |
+| BDD training | Official labeled training images | about 69,863 |
+| BDD validation | Official validation split | 10,000 |
 
 ## 3. Generated dataset
 
@@ -223,8 +210,8 @@ labels. It creates this directory automatically:
 data/ACDC_YOLO/
 ├── ACDC.yaml                         # Paths and eight class names used for training
 ├── images/
-│   ├── train/                        # 1,440 PNG images
-│   ├── val/                          # 160 PNG images
+│   ├── train/                        # 1,246 PNG images
+│   ├── val/                          # 354 PNG images
 │   └── test/                         # 406 PNG images
 └── labels/
     ├── train/                        # Matching .txt files
