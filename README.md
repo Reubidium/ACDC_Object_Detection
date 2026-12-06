@@ -1,459 +1,532 @@
-# Object Detection Under Adverse Driving Conditions: Effects of BDD100K Pretraining, Augmentation, Image Adaptation, and Restoration
+# Object Detection Under Adverse Driving Conditions
+
+Comparing YOLO12, Image-Adaptive YOLO12, and RT-DETRv2 across model sizes, augmentation, and BDD100K pretraining.
 
 ## Project Overview
 
-This project compares how accurately and quickly YOLO12m, image-adaptive YOLO12m (IA-YOLO12m), and RT-DETRv2-S detect road objects in fog, at night, in rain, and in snow. The detectors are similar in parameter count and start from COCO-pretrained weights. We compare two training pipelines: fine-tuning directly on ACDC and training first on BDD100K driving scenes before fine-tuning on ACDC. Both pipelines use the same eight detection classes: person, rider, car, truck, bus, train, motorcycle, and bicycle.
+This project compares detection accuracy and processing speed in fog, night, rain, and snow.
 
-The experiments compare each detector under four strategies: baseline training, augmentation, OneRestore image restoration, and OneRestore image restoration with augmentation. We evaluate completed runs on the same 406 held-out ACDC images and report detection accuracy overall, by weather condition, and by object class. We also measure end-to-end latency one image at a time, including restoration when enabled, to assess how much processing time each accuracy gain costs.
+We test six detectors under four training conditions, giving **24 experiments**:
 
-Experiments in queue involve running the same training and evaluation procedure on different sized models to compare their impact in performance, such as YOLO12l and RT-DETRv2-M.
+- ACDC only, baseline.
+- ACDC only, augmented.
+- BDD100K pretraining → ACDC, baseline.
+- BDD100K pretraining → ACDC, augmented.
 
-## Experiment Scripts
+All detectors start from COCO-pretrained detection weights. They predict the same eight classes: person, rider, car, truck, bus, train, motorcycle, and bicycle.
 
-From the repository root, use `python -m scripts.<script_name>` without the `.py` extension (for example, `python -m scripts.run --help`). Alternatively, cd into the scripts directory with `cd scripts` and run the file by name (for example, `python run.py --help`).
+| Comparison group | YOLO detector | Image-adaptive detector | Transformer detector |
+| --- | --- | --- | --- |
+| Medium YOLO / small RT-DETR | YOLO12m | IA-YOLO12m | RT-DETRv2-S, ResNet-18 |
+| Large YOLO / medium RT-DETR | YOLO12l | IA-YOLO12l | RT-DETRv2-M* r34, ResNet-34 |
 
-| Script | Purpose |
-| --- | --- |
-| [preprocess.py](scripts/preprocess.py) | Converts the original BDD100K and ACDC images and annotations into YOLO-format datasets for training and evaluation. |
-| [prepare_onerestore.py](scripts/prepare_onerestore.py) | Packages the pretrained OneRestore weights once for experiments that use image restoration. |
-| [run.py](scripts/run.py) | Trains the selected detector on ACDC, optionally training on BDD100K first, and saves checkpoints and training logs. |
-| [evaluate.py](scripts/evaluate.py) | Tests a run’s best checkpoint on held-out ACDC images and records overall, per-weather, and per-class detection scores plus per-image latency. |
-| [compare.py](scripts/compare.py) | Reads saved results for the runs selected in the comparison configuration and generates side-by-side tables and figures. |
+These are approximate size pairings, not identical architectures or computational workloads. YOLO12m has approximately 20.2 million parameters, while YOLO12l has approximately 26.4 million. IA-YOLO adds a small learned image-adjustment module.
 
-### Text logs
+YOLO12s was excluded to keep the comparison closer to the available RT-DETR model sizes.
 
-Each command keeps its Python console output visible and writes a UTF-8 text log. Repeating a step or resuming training appends a timestamped entry.
+## Current Status
 
-| Command | Log location | Contents |
-| --- | --- | --- |
-| Preprocess | `data/<dataset>_YOLO/preprocess.txt` | Export progress, split counts, and dataset settings |
-| Train | `runs/<experiment>/<timestamp>/training.txt` | Training configuration, progress, selected checkpoint, and epoch metrics for each stage |
-| Evaluate | `runs/<experiment>/<timestamp>/evaluation/evaluation.txt` | Test configuration, overall, per-weather and per-class AP, and latency summary |
-| Compare | `comparisons/comparison_<timestamp>/comparison.txt` | Selected run paths, comparison output, and final score and latency tables |
+**All 24 experiments completed training and held-out accuracy evaluation.**
 
-## Quick Instructions
+| Training pipeline | Strategy | YOLO12m | IA-YOLO12m | RT-DETR-S | YOLO12l | IA-YOLO12l | RT-DETR-M* r34 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ACDC only | Baseline | Complete | Complete | Complete | Complete | Complete | Complete |
+| ACDC only | Augmented | Complete | Complete | Complete | Complete | Complete | Complete |
+| BDD → ACDC | Baseline | Complete | Complete | Complete | Complete | Complete | Complete |
+| BDD → ACDC | Augmented | Complete | Complete | Complete | Complete | Complete | Complete |
 
-Run the commands below from the repository root. The example used below runs **IA-YOLO12m with augmentation on ACDC only** from [configs/experiments.json](configs/experiments.json). You can substitute any experiment name from [configs/experiments.json](configs/experiments.json).
+The final latency rerun measures all checkpoints on one GPU. Its results will replace the timings collected on different pods.
 
-To see the arguments and options for any script in `scripts/`, add `--help` to its command, for example `python -m scripts.run --help`.
-
-1. **Download and arrange the datasets.**
-
-    **BDD100K**
-    
-    1. Open the [Hugging Face dataset files](https://huggingface.co/datasets/Novacrantz/Adverse_Weather_Object_Detection/tree/main). Download `bdd100k_images_100k.zip`, `bdd100k_labels_images_train.json`, and `bdd100k_labels_images_val.json`.
-    
-    2. Extract the ZIP and locate the `100k/` folder containing `train/`, `val/`, and `test/`. Create `data/BDD100k/images/` and move `train/` and `val/` directly into it. You may discard the extracted `test/` folder to save space. BDD100K keeps its test bounding-box annotations private, so this project uses only its training and validation splits.
-    
-    3. Create `data/BDD100k/labels/` and move both downloaded JSON files into it, keeping their original filenames.
-    
-    **ACDC**
-    
-    1. Open the [Hugging Face dataset files](https://huggingface.co/datasets/Novacrantz/Adverse_Weather_Object_Detection/tree/main) and download the adverse-condition images (`rgb_anon_trainvaltest.zip`) and object-detection annotations (`gt_detection_trainval.zip`).
-    
-    2. Extract `rgb_anon_trainvaltest.zip`, locate the inner `rgb_anon/` folder, and move it directly into `data/ACDC/`. Keep its weather and sequence folders intact.
-    
-    3. Extract `gt_detection_trainval.zip` and move its inner `gt_detection/` folder directly into `data/ACDC/`. Check the resulting layout below.
-
-    ```text
-    data/
-    ├── ACDC/
-    │   ├── rgb_anon/
-    │   │   ├── fog/
-    │   │   │   ├── train/<sequence>/*_rgb_anon.png
-    │   │   │   └── val/<sequence>/*_rgb_anon.png
-    │   │   ├── night/    (same layout as fog/)
-    │   │   ├── rain/     (same layout as fog/)
-    │   │   └── snow/     (same layout as fog/)
-    │   └── gt_detection/
-    │       ├── instancesonly_train_gt_detection.json
-    │       └── instancesonly_val_gt_detection.json
-    └── BDD100k/
-        ├── images/
-        │   ├── train/*.jpg
-        │   └── val/*.jpg
-        └── labels/
-            ├── bdd100k_labels_images_train.json
-            └── bdd100k_labels_images_val.json
-    ```
-
-2. **Set up the environment.** On a Windows PC that supports CUDA and runs an NVIDIA GPU, open PowerShell and run:
-
-    ```powershell
-    py -3.12 -m venv .venv
-    .\.venv\Scripts\Activate.ps1
-    python -m pip install --upgrade pip
-    python -m pip install -r requirements.txt
-    ```
-
-3. **Process the datasets once.** 
-
-    To process both datasets create their YOLO directories, run:
-    ```powershell
-    python -m scripts.preprocess
-    ```
-
-    To process ACDC and create its YOLO directory, run:
-    ```powershell
-    python -m scripts.preprocess --dataset acdc
-    ```
-    
-    To process BDD100K and create its YOLO directory, run:
-    ```powershell
-    python -m scripts.preprocess --dataset bdd100k
-    ```
-  
-    Refer to [Prepare the datasets](#prepare-the-datasets) for additional information.
-
-4. **Prepare OneRestore once (image restoration experiments only).** Skip to step 5 for baseline or augmentation-only runs.
-
-    1. From the project root, clone the upstream repository:
-
-        ```powershell
-        git clone https://github.com/gy65896/OneRestore.git OneRestore/
-        ```
-
-    2. Download `embedder_model.tar` and `onerestore_cdd-11.tar` from the [OneRestore weights page](https://huggingface.co/gy65896/OneRestore/tree/main). Place both files in `OneRestore/ckpts/`, creating the folder if needed. Leave both archives intact.
-    
-    3. With the environment from step 2 active, run:
-
-        ```powershell
-        python -m pip install -r requirements_onerestore_prep.txt
-        python -m scripts.prepare_onerestore OneRestore
-        ```
-
-      This creates `pretrained_weights/onerestore.pt`. In step 5, choose a restoration configuration such as `ia_yolo_restored_augmented_acdc_only`. The first run restores the training and validation images for each dataset it uses and saves them to disk. Depending on your GPU, restoration can take several hours. Allow approximately 95 GB of additional disk space for BDD100K and 5 GB for ACDC. Later runs with the same dataset and restoration settings can reuse the saved images.
-
-5. **Choose and train an experiment.** This command trains just the example **IA-YOLO12m with augmentation on ACDC only** configuration:
-
-    ```powershell
-    python -m scripts.run ia_yolo_augmented_acdc_only
-    ```
-
-6. **Evaluate the trained detector.** Replace `<timestamp>` with the folder name printed during training. Pass the top-level ACDC run folder, including for two-stage runs:
-
-    ```powershell
-    python -m scripts.evaluate "runs/ia_yolo_augmented_acdc_only/<timestamp>"
-    ```
-
-    The run’s `evaluation/` folder contains `average_precision.csv` for detection scores and `latency.csv` for timing.
-
-7. **Compare experiments.** After evaluating at least two runs, set the `runs` entries in [configs/comparisons.json](configs/comparisons.json) to their timestamped folders. Run `python -m scripts.compare` to generate tables and figures under `comparisons/`. See the [comparison JSON example](#generate-comparison-figures).
+Earlier results using mismatched physical batch sizes are superseded and are not included in the current accuracy tables.
 
 ## Results
 
-The comparison below covers 12 baseline and augmented configurations evaluated on the same 406 held-out ACDC images. Overall and weather scores are mAP50–90 (%). Class scores are AP50–90 (%). Bold values mark the highest score in each accuracy column and the lowest mean latency.
+All experiments use the same 406 held-out ACDC images.
 
-Augmented RT-DETRv2-S led overall (40.96%), followed by baseline RT-DETRv2-S (40.23%). For YOLO12m, augmentation lowered overall mAP from 34.90% to 33.18% with ACDC-only training and raised it from 34.85% to 38.36% after BDD100K pretraining.
+**Test accuracy is mAP50–90.** This matches the existing repository evaluator, which averages IoU thresholds from 0.50 through 0.90 in steps of 0.05.
 
-![Overall ACDC test mAP50–90 ranked across all 12 configurations](docs/figures/overall_map50_90.png)
+**Validation accuracy is mAP50–95.** This metric selects the best checkpoint during training. It includes the additional 0.95 IoU threshold and should not be treated as interchangeable with the test metric.
 
-### Accuracy and latency
+Each experiment uses one training seed. Small differences are preliminary; repeated seeds would be needed to assess their consistency.
 
-Latency was measured one image at a time on an NVIDIA GeForce RTX 5080 after a 10-image warm-up, from a decoded RGB frame to final detections on the CPU. Baseline RT-DETRv2-S with BDD100K pretraining was fastest at 38.01 ms/image.
+### Overall Test Accuracy
 
-![Overall ACDC test mAP50–90 versus mean end-to-end latency](docs/figures/accuracy_latency.png)
+All values are mAP50–90 (%).
 
-| Training data | Detector and strategy | Overall mAP50–90 (%) | Mean latency (ms/image) |
-| --- | --- | ---: | ---: |
-| ACDC only | YOLO12m Baseline | 34.90 | 48.94 |
-| ACDC only | YOLO12m Augmented | 33.18 | 49.13 |
-| ACDC only | IA-YOLO12m Baseline | 34.27 | 53.39 |
-| ACDC only | IA-YOLO12m Augmented | 32.34 | 53.87 |
-| ACDC only | RT-DETRv2-S Baseline | 37.62 | 39.20 |
-| ACDC only | RT-DETRv2-S Augmented | 39.44 | 39.19 |
-| BDD100K → ACDC | YOLO12m Baseline | 34.85 | 49.21 |
-| BDD100K → ACDC | YOLO12m Augmented | 38.36 | 49.18 |
-| BDD100K → ACDC | IA-YOLO12m Baseline | 37.40 | 53.41 |
-| BDD100K → ACDC | IA-YOLO12m Augmented | 37.92 | 53.41 |
-| BDD100K → ACDC | RT-DETRv2-S Baseline | 40.23 | **38.01** |
-| BDD100K → ACDC | RT-DETRv2-S Augmented | **40.96** | 40.01 |
+| Detector | ACDC baseline | ACDC augmented | BDD → ACDC baseline | BDD → ACDC augmented |
+| --- | ---: | ---: | ---: | ---: |
+| YOLO12m | 35.31 | 36.31 | 37.55 | 40.24 |
+| IA-YOLO12m | 37.38 | 35.94 | 38.26 | 38.61 |
+| RT-DETR-S | 38.33 | 37.37 | 41.54 | 39.94 |
+| YOLO12l | 32.83 | 34.86 | 39.60 | 40.90 |
+| IA-YOLO12l | 34.21 | 36.35 | 39.62 | 41.74 |
+| RT-DETR-M* r34 | 41.49 | 41.12 | 44.73 | **45.63** |
 
-### Detection accuracy by weather
+![Overall test accuracy across all 24 experiments](docs/figures/new_results/overall_accuracy.png)
 
-Baseline IA-YOLO12m led in fog (61.84%) and at night (31.74%). Augmented RT-DETRv2-S led in rain after BDD100K pretraining (35.73%) and in snow with ACDC-only training (49.51%).
+### Main Findings
 
-![ACDC test mAP50–90 for each configuration in fog, night, rain, and snow](docs/figures/per_weather_map50_90.png)
+- **RT-DETR-M* r34 with BDD pretraining and augmentation leads at 45.63%.**
+- The best IA-YOLO model is large, augmented, with BDD pretraining: **41.74%**.
+- The best plain YOLO model is large, augmented, with BDD pretraining: **40.90%**.
+- BDD pretraining improves all 12 matched comparisons.
+- Augmentation has mixed effects.
+- Increasing YOLO model size does not consistently improve accuracy.
+- IA-YOLO improves some configurations but does not consistently outperform plain YOLO.
 
-| Training data | Detector and strategy | Fog | Night | Rain | Snow |
-| --- | --- | ---: | ---: | ---: | ---: |
-| ACDC only | YOLO12m Baseline | 54.75 | 21.87 | 32.35 | 42.31 |
-| ACDC only | YOLO12m Augmented | 55.22 | 21.63 | 31.12 | 40.73 |
-| ACDC only | IA-YOLO12m Baseline | 53.17 | 27.30 | 28.25 | 40.42 |
-| ACDC only | IA-YOLO12m Augmented | 49.94 | 19.74 | 32.70 | 41.47 |
-| ACDC only | RT-DETRv2-S Baseline | 53.29 | 29.54 | 30.76 | 48.86 |
-| ACDC only | RT-DETRv2-S Augmented | 57.54 | 30.57 | 32.15 | **49.51** |
-| BDD100K → ACDC | YOLO12m Baseline | 54.53 | 28.02 | 29.14 | 43.46 |
-| BDD100K → ACDC | YOLO12m Augmented | 59.83 | 28.08 | 34.62 | 48.86 |
-| BDD100K → ACDC | IA-YOLO12m Baseline | **61.84** | **31.74** | 30.38 | 45.39 |
-| BDD100K → ACDC | IA-YOLO12m Augmented | 60.64 | 28.27 | 33.16 | 46.15 |
-| BDD100K → ACDC | RT-DETRv2-S Baseline | 57.53 | 30.50 | 34.59 | 46.15 |
-| BDD100K → ACDC | RT-DETRv2-S Augmented | 57.57 | 31.02 | **35.73** | 47.82 |
+### Effect of BDD100K Pretraining
 
-### Detection accuracy by class
+Each value compares BDD → ACDC against ACDC-only training for the same detector and augmentation setting. Values are percentage-point changes in test mAP50–90.
 
-Cars had the highest class AP in every run. Baseline IA-YOLO12m with BDD100K pretraining reached the highest car AP (77.46%). Baseline IA-YOLO12m led on trucks (54.18%), while augmented RT-DETRv2-S led on people (51.08%), buses (32.31%), and motorcycles (40.76%).
+| Detector | BDD gain, baseline | BDD gain, augmented |
+| --- | ---: | ---: |
+| YOLO12m | +2.24 | +3.94 |
+| IA-YOLO12m | +0.88 | +2.66 |
+| RT-DETR-S | +3.22 | +2.58 |
+| YOLO12l | +6.77 | +6.05 |
+| IA-YOLO12l | +5.41 | +5.39 |
+| RT-DETR-M* r34 | +3.24 | +4.52 |
 
-![ACDC test AP50–90 for each of the eight classes across all 12 configurations](docs/figures/per_class_ap50_90.png)
+BDD pretraining is the most consistent improvement in these runs. The large YOLO models gain more than their medium counterparts in these matched comparisons.
 
-| Training data | Detector and strategy | Person | Rider | Car | Truck | Bus | Train | Motorcycle | Bicycle |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| ACDC only | YOLO12m Baseline | 45.44 | 16.45 | 70.09 | 41.22 | 26.95 | 18.49 | 33.22 | **27.32** |
-| ACDC only | YOLO12m Augmented | 44.68 | 15.38 | 70.92 | 37.74 | 27.35 | 24.27 | 29.42 | 15.66 |
-| ACDC only | IA-YOLO12m Baseline | 45.78 | 13.95 | 70.90 | 36.89 | 27.34 | 30.24 | 30.03 | 19.04 |
-| ACDC only | IA-YOLO12m Augmented | 44.36 | 16.29 | 70.95 | 38.29 | 25.71 | 13.64 | 28.81 | 20.68 |
-| ACDC only | RT-DETRv2-S Baseline | 46.93 | 19.84 | 72.24 | 47.88 | 25.99 | 27.29 | 35.20 | 25.62 |
-| ACDC only | RT-DETRv2-S Augmented | 49.69 | 18.08 | 72.42 | 45.15 | 29.86 | **40.60** | 37.50 | 22.25 |
-| BDD100K → ACDC | YOLO12m Baseline | 45.77 | 19.56 | 73.95 | 42.59 | 20.54 | 24.44 | 30.78 | 21.21 |
-| BDD100K → ACDC | YOLO12m Augmented | 47.32 | **25.02** | 75.87 | 46.02 | 30.26 | 24.05 | 35.94 | 22.41 |
-| BDD100K → ACDC | IA-YOLO12m Baseline | 48.29 | 21.35 | **77.46** | **54.18** | 20.67 | 20.55 | 34.87 | 21.87 |
-| BDD100K → ACDC | IA-YOLO12m Augmented | 48.35 | 20.19 | 76.78 | 50.90 | 26.19 | 23.74 | 34.13 | 23.07 |
-| BDD100K → ACDC | RT-DETRv2-S Baseline | 50.21 | 23.32 | 75.70 | 48.43 | 30.64 | 34.14 | 37.98 | 21.42 |
-| BDD100K → ACDC | RT-DETRv2-S Augmented | **51.08** | 24.78 | 76.06 | 48.57 | **32.31** | 31.53 | **40.76** | 22.59 |
+### Effect of Augmentation
+
+Each value compares augmented training against baseline training for the same detector and dataset pipeline. Values are percentage-point changes in test mAP50–90.
+
+| Detector | Augmentation gain, ACDC only | Augmentation gain, BDD → ACDC |
+| --- | ---: | ---: |
+| YOLO12m | +1.00 | +2.69 |
+| IA-YOLO12m | −1.44 | +0.35 |
+| RT-DETR-S | −0.96 | −1.60 |
+| YOLO12l | +2.02 | +1.30 |
+| IA-YOLO12l | +2.14 | +2.12 |
+| RT-DETR-M* r34 | −0.37 | +0.90 |
+
+The augmentation recipe helps plain YOLO and large IA-YOLO in both pipelines. It reduces RT-DETR-S accuracy in both pipelines.
+
+![Paired changes from BDD pretraining and augmentation](docs/figures/new_results/paired_gains.png)
+
+### Effect of Image Adaptation
+
+Each value compares IA-YOLO against plain YOLO of the same size under the same training condition. Values are percentage-point changes in test mAP50–90.
+
+| Model size | ACDC baseline | ACDC augmented | BDD → ACDC baseline | BDD → ACDC augmented |
+| --- | ---: | ---: | ---: | ---: |
+| Medium | +2.07 | −0.37 | +0.71 | −1.63 |
+| Large | +1.38 | +1.49 | +0.02 | +0.84 |
+
+The learned image adjustments provide gains in some settings, particularly the large model, but the results do not support a general claim that image adaptation always improves detection.
+
+### Weather and Class Accuracy
+
+The held-out test set contains:
+
+| Condition | Images |
+| --- | ---: |
+| Fog | 100 |
+| Night | 106 |
+| Rain | 100 |
+| Snow | 100 |
+| **Total** | **406** |
+
+Weather scores are computed separately for each condition. Overall mAP is computed using all 406 images; it is not a simple average of the four weather scores.
+
+![Test accuracy by weather for all 24 experiments](docs/figures/new_results/weather_accuracy.png)
+
+![Test AP by object class for all 24 experiments](docs/figures/new_results/class_accuracy.png)
+
+The full overall, weather, and class results are saved in:
+
+- [accuracy_all_24.csv](comparisons/new_results/accuracy_all_24.csv)
+- [paired_gains_pp.csv](comparisons/new_results/paired_gains_pp.csv)
+
+### Training Progress and Early Validation Peaks
+
+The curves below show ACDC validation mAP50–95 and training/validation losses.
+
+![ACDC validation accuracy](docs/figures/new_results/acdc_validation_curves.png)
+
+![ACDC training loss](docs/figures/new_results/acdc_train_loss.png)
+
+![ACDC validation loss](docs/figures/new_results/acdc_val_loss.png)
+
+Both large ACDC-only IA-YOLO models selected their best validation checkpoint at epoch 1. Matching physical batch sizes therefore did not eliminate early validation peaks.
+
+Declining training loss without improving validation accuracy can indicate limited generalization. However, these results alone do not establish overfitting, BatchNorm instability, or the IA module as the cause.
+
+YOLO and RT-DETR use different loss definitions. Their absolute loss values should not be compared directly.
+
+Training-set mAP was disabled for the new runs. BDD-stage epoch logs were not included in the current review export, so BDD learning curves are not shown here.
+
+### Latency — Same-GPU Results Pending
+
+Final speed comparisons will use the new single-GPU rerun rather than timings collected across different pods.
+
+The benchmark follows the existing repository protocol:
+
+| Setting | Value |
+| --- | --- |
+| Batch size | 1 |
+| Precision | FP32 |
+| Input size | 1920-pixel long side |
+| Warm-up | 10 images |
+| Measured images | All 406 held-out test images |
+| Confidence threshold | 0.001 |
+| Timing start | Decoded RGB image in memory |
+| Timing end | Final boxes, labels, and scores on the CPU |
+| Reported statistics | Mean, median, and P95 latency |
+
+Timing includes preprocessing, device transfers, model inference, and postprocessing, including YOLO non-maximum suppression.
+
+Timing excludes disk reads, image decoding, camera capture, model loading, and display.
+
+The low confidence threshold supports detection evaluation. These measurements describe the repository’s evaluation pipeline, not an optimized production deployment.
+
+The new measurements are saved separately under:
+
+```text
+runs/<experiment>/<timestamp>/evaluation/latency_same_gpu/
+```
+
+This preserves the earlier latency files.
+
+![Same-GPU latency comparison](docs/figures/new_results/latency_comparison.png)
+
+![Accuracy versus latency](docs/figures/new_results/accuracy_latency.png)
+
+![Latency distribution curves](docs/figures/new_results/latency_distribution.png)
 
 ## Datasets
 
 ### BDD100K
 
-BDD100K supplies the driving scenes for the first stage of detector training. The archive contains 100,000 JPEG images at 1280 × 720 pixels. Its official split has 70,000 training images, 10,000 validation images, and 20,000 test images. The supplied annotation files cover training and validation. The training file contains records for 69,863 of the 70,000 training images.
+BDD100K supplies driving scenes for the optional first training stage.
 
-Each annotation record describes the scene and the objects in it. Weather and time of day are separate image-level attributes, so a nighttime image can also be rainy. For detection, the project maps object bounding boxes to the eight classes listed above and excludes traffic lights and traffic signs.
+| Official split | Images | Used in this project |
+| --- | ---: | --- |
+| Training | 70,000 | 69,863 annotated image records |
+| Validation | 10,000 | Yes |
+| Test | 20,000 | No |
+
+The training annotation file contains records for 69,863 of the 70,000 training images.
+
+Images are 1280 × 720 pixels. The project maps detection labels to the eight shared classes and excludes categories outside that mapping, including traffic lights and traffic signs.
+
+Weather and time of day are separate attributes. A nighttime image may also be rainy.
+
+The official BDD test annotations are not used. BDD validation selects checkpoints during pretraining.
 
 ### ACDC
 
-ACDC supplies the adverse-condition scenes for fine-tuning and evaluation. The archive contains 4,006 adverse-condition PNG images at 1920 × 1080 pixels and 4,006 corresponding normal-condition reference images. The detectors use the adverse images. ACDC groups them into four conditions: fog, night, rain, and snow.
+ACDC supplies adverse-condition scenes for fine-tuning and evaluation. The project uses adverse images from fog, night, rain, and snow. Normal-condition reference images are not used as detector inputs.
 
-| Project split | Source in the ACDC archive | Adverse images |
+| Project split | Source | Images |
 | --- | --- | ---: |
 | Training | Official training recordings retained for fine-tuning | 1,246 |
 | Validation | One recording per condition held out from official training | 354 |
-| Held-out test | Entire official validation split | 406 |
+| Held-out test | Entire labeled official validation split | 406 |
 
-Splitting by recording keeps neighboring frames from the same drive together during fine-tuning and validation. The held-out test set contains 100 fog, 106 night, 100 rain, and 100 snow images. The archive also includes 2,000 official test images with image metadata only, so the project uses the labeled official validation split to score detections.
+Splitting by recording keeps neighboring frames from the same drive together during training and validation.
+
+The 406-image test set includes 106 night images because the entire labeled official validation split is retained. It is not reduced to an artificial 100-per-condition sample.
+
+The project does not use the unlabeled official ACDC test images to calculate detection accuracy.
+
+Crowd/ignore boxes are excluded from YOLO training labels. Held-out crowd annotations are stored separately and passed to the test evaluator.
 
 ## Model Architectures
 
-### YOLOv12
+### YOLO12
 
-The baseline uses the medium YOLOv12 checkpoint, `pretrained_weights/yolo12m.pt`. It predicts candidate boxes and class scores across the image, then uses non-maximum suppression to remove overlapping detections.
+YOLO12m and YOLO12l predict object boxes and class scores directly. Non-maximum suppression removes overlapping detections.
 
-### Image-Adaptive YOLOv12
+Initial weights:
 
-IA-YOLOv12 adds a lightweight convolutional network before the same YOLOv12-medium detector. It predicts image-specific settings for adjustments including gamma, white balance, sharpening, and defogging. Detection loss trains both the adjustment module and the detector. Saved before-and-after previews show how the module changes individual scenes.
+```text
+pretrained_weights/yolo12m.pt
+pretrained_weights/yolo12l.pt
+```
+
+### IA-YOLO12
+
+IA-YOLO adds a lightweight convolutional network before the YOLO detector. It predicts image-specific settings for differentiable image adjustments:
+
+- Defogging.
+- White balance.
+- Gamma.
+- Tone.
+- Contrast.
+- Sharpening.
+
+Detection loss trains both the image-adjustment module and the detector. The current frontend applies learned adjustments without requiring a weather label at inference.
+
+Saved previews and filter settings show how the module changes individual scenes.
 
 ### RT-DETRv2
 
-The transformer detector starts from `PekingU/rtdetr_v2_r18vd`. A ResNet-18 backbone extracts image features, and a transformer decoder uses learned object queries to predict a set of boxes and classes. Training matches predictions to labeled objects. The trainer adapts the pretrained detector to the eight shared classes.
+The transformer detectors use:
+
+| Model | Initial checkpoint | Backbone |
+| --- | --- | --- |
+| RT-DETRv2-S | `PekingU/rtdetr_v2_r18vd` | ResNet-18 |
+| RT-DETRv2-M* r34 | `PekingU/rtdetr_v2_r34vd` | ResNet-34 |
+
+The backbone extracts image features. A transformer decoder predicts a set of object boxes and classes, with matching between predictions and labels during training.
+
+The pretrained detection heads are adapted to the eight shared project classes.
 
 ## Training Strategies
 
-| Detector | Baseline experiment | Augmentation experiment |
-|---|---|---|
-| YOLOv12 | `plain_yolo_baseline` | `plain_yolo_augmented` |
-| IA-YOLOv12 | `ia_yolo_baseline` | `ia_yolo_augmented` |
-| RT-DETRv2 | `rtdetr_baseline` | `rtdetr_augmented` |
+| Detector | Baseline experiment | Augmented experiment |
+| --- | --- | --- |
+| YOLO12m | `plain_yolo_baseline` | `plain_yolo_augmented` |
+| IA-YOLO12m | `ia_yolo_baseline` | `ia_yolo_augmented` |
+| RT-DETRv2-S | `rtdetr_baseline` | `rtdetr_augmented` |
+| YOLO12l | `plain_yolo12l_baseline` | `plain_yolo12l_augmented` |
+| IA-YOLO12l | `ia_yolo12l_baseline` | `ia_yolo12l_augmented` |
+| RT-DETRv2-M* r34 | `rtdetr_m_baseline` | `rtdetr_m_augmented` |
 
-**Baseline.** Each detector trains on the original exported images with random augmentation disabled. IA-YOLO retains its learned image adjustments in both experiments because they are part of its architecture.
+Add `_acdc_only` to skip BDD pretraining.
 
-**Augmentation.** During training, all three detectors use HSV color jitter with hue, saturation, and value gains of 0.015, 0.7, and 0.4, respectively. Each image has a 50% probability of a horizontal flip, with its boxes mirrored accordingly. Validation and held-out testing use the original images.
-
-**OneRestore and OneRestore + Augmentation.** Training prepares a reusable lossless PNG copy of the training and validation splits before the first restored run. Later epochs and experiments reuse those frames for detector training, random augmentation and validation. Allow disk space for both splits. The held-out evaluator runs the frozen restorer on each original test frame in memory.
-
-From the repository root, clone the authors’ code into a local subfolder:
-
-```sh
-git clone https://github.com/gy65896/OneRestore.git OneRestore/
-```
-
-1. Download `embedder_model.tar` and `onerestore_cdd-11.tar` from the [official pretrained weights](https://huggingface.co/gy65896/OneRestore/tree/main).
-2. In Finder or File Explorer, open the cloned `OneRestore` folder. Create a `ckpts` folder there if needed and move both downloaded files into it. Keep the files in their original `.tar` format.
-3. From the repository root, choose one environment for the preparation step:
-
-   **Use the existing detector environment.** Activate it as usual, then install the optional dependencies:
-
-   ```sh
-   python -m pip install -r requirements_onerestore_prep.txt
-   ```
-
-   **Create a preparation-only environment.** With Python 3.12, create a virtual environment beside the detector repository:
-
-   ```sh
-   python -m venv ../onerestore-prep
-   ```
-
-   On macOS or Linux, activate it with `source ../onerestore-prep/bin/activate`. In Windows PowerShell, use `..\onerestore-prep\Scripts\Activate.ps1`. Then install PyTorch, torchvision, and the preparation dependencies:
-
-   ```sh
-   python -m pip install --upgrade pip
-   python -m pip install torch torchvision
-   python -m pip install -r requirements_onerestore_prep.txt
-   ```
-
-4. In the same environment and directory, run:
-
-   ```sh
-   python -m scripts.prepare_onerestore OneRestore
-   ```
-
-This packages the model once as `pretrained_weights/onerestore.pt`. Set `use_onerestore` in the selected experiment JSON file’s `shared` section for the default, or override it inside an individual experiment. The default is false.
-
-Use `plain_yolo_restored_augmented` for the combined strategy. Restored runs use the configured loader workers and dataset cache settings.
-
-Preview intervals are measured in epochs. `preview_every` controls IA-YOLO previews and `onerestore_preview_every` controls OneRestore previews. Both default to 5. Set either to 0 to disable that preview, or override it for an individual experiment. Enabled previews also run before training and after epoch 1.
-
-### Experiment Status (NVIDIA RTX 5080)
-
-| Training pipeline | Strategy | YOLO12m | IA-YOLO12m | RT-DETRv2-S |
-| --- | --- | --- | --- | --- |
-| ACDC only | Baseline | Complete | Complete | Complete |
-| ACDC only | Augmentation | Complete | Complete | Complete |
-| BDD100K → ACDC | Baseline | Complete | Complete | Complete |
-| BDD100K → ACDC | Augmentation | Complete | Complete | Complete |
-
-### Experiment Status (RunPod GPU)
-
-| Training pipeline | Strategy | YOLO12m | IA-YOLO12m | RT-DETRv2-S | YOLO12l | IA-YOLO12l | RT-DETRv2-M\* |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| ACDC only | Baseline | Open | Open | Open | Open | Open | Open |
-| ACDC only | Augmentation | Open | Open | Open | Open | Open | Open |
-| BDD100K → ACDC | Baseline | Open | Open | Open | Open | Open | Open |
-| BDD100K → ACDC | Augmentation | Open | Open | Open | Open | Open | Open |
-
-## File Structure
-
-Use `scripts/` to run the pipeline and `configs/` to select experiments. The detector implementations, dataset readers, and training loops live in `src/`.
+For example:
 
 ```text
-.
-├── configs/
-│   ├── experiments.json                   # Training settings and experiment definitions
-│   └── comparisons.json                   # Named runs to compare
-├── scripts/
-│   ├── preprocess.py                      # Export datasets in YOLO format
-│   ├── prepare_onerestore.py              # Package the pretrained restoration model
-│   ├── run.py                             # Train or resume an experiment
-│   ├── evaluate.py                        # Measure held-out accuracy and latency
-│   └── compare.py                         # Generate cross-run tables and figures
-├── src/
-│   ├── datasets/
-│   │   ├── acdc_dataset.py
-│   │   ├── BDD100k_dataset.py
-│   │   └── restored_training_data.py      # Prepare restored training and validation images
-│   ├── models/
-│   │   ├── IA_YOLO.py
-│   │   ├── image_adaptive_neural_network.py
-│   │   └── onerestore.py
-│   ├── training/
-│   │   ├── train.py                       # Select the detector trainer
-│   │   ├── train_YOLO.py                  # YOLO12 and IA-YOLO12
-│   │   ├── train_ViT.py                   # RT-DETRv2
-│   │   └── image_adjustment_previews.py
-│   ├── constants.py                       # Dataset locations and class definitions
-│   └── utils.py                           # Configuration loading
-├── data/
-│   ├── ACDC/                              # Original images and annotations
-│   ├── BDD100k/
-│   ├── ACDC_YOLO/                         # Generated train, validation, and test splits
-│   ├── ACDC_YOLO_restored/<hash>/         # OneRestore training and validation cache
-│   ├── BDD100K_YOLO/                      # Generated train and validation splits
-│   └── BDD100K_YOLO_restored/<hash>/      # OneRestore training and validation cache
-├── pretrained_weights/                    # Local initial detector and restoration weights
-├── OneRestore/                            # Optional upstream checkout for model preparation
-├── runs/                                  # Per-run checkpoints, logs, and evaluation metrics
-├── comparisons/                           # Generated cross-run tables and figures
-├── docs/figures/                          # Figures displayed in this README
-├── notebooks/
-│   └── IA_YOLO12_Pilot.ipynb
-├── requirements.txt                       # Detector dependencies
-└── requirements_onerestore_prep.txt       # Additional OneRestore preparation dependencies
+ia_yolo_augmented_acdc_only
 ```
 
-## Dependency Installation
+### Baseline
 
-Open PowerShell in the project directory, create a virtual environment, and install the project dependencies:
+Random training augmentation is disabled. IA-YOLO retains its learned image-adjustment module because it is part of the architecture.
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+### Augmentation
+
+The shared training recipe uses:
+
+| Transform | Setting |
+| --- | ---: |
+| HSV hue gain | 0.015 |
+| HSV saturation gain | 0.7 |
+| HSV value gain | 0.4 |
+| Horizontal flip probability | 0.5 |
+
+Validation and test images are not randomly augmented.
+
+### Shared Training Settings
+
+| Setting | BDD100K | ACDC |
+| --- | ---: | ---: |
+| Input size, long side | 1280 | 1920 |
+| Physical batch size | 16 | 4 |
+| Nominal effective batch size | 64 | 64 |
+| Maximum epochs | 30 | 100 |
+| Early-stopping patience | 5 | 10 |
+| Initial configured learning rate | 0.0001 | 0.0001 |
+
+Additional settings:
+
+- AdamW optimizer.
+- Weight decay: 0.0005.
+- Three warm-up epochs.
+- Seed: 8.
+- Mixed precision during GPU training.
+- Validation mAP50–95 for checkpoint selection.
+- Training-set mAP disabled.
+
+The best BDD checkpoint initializes ACDC fine-tuning. The best ACDC checkpoint is used for held-out evaluation.
+
+Matching physical and nominal effective batch sizes improves consistency, but does not make the trainers identical. The architectures, losses, and optimizer-update implementations differ.
+
+## Experiment Scripts
+
+Run commands from the repository root using:
+
+```bash
+python -m scripts.<script_name>
 ```
 
-## Training
+| Script | Purpose |
+| --- | --- |
+| `scripts/preprocess.py` | Prepare YOLO-format datasets |
+| `scripts/probe_memory.py` | Check configured training memory |
+| `scripts/run.py` | Train an experiment or resume supported YOLO training |
+| `scripts/evaluate.py` | Calculate test accuracy and latency |
+| `scripts/compare.py` | Generate comparison tables and figures |
+| `scripts/benchmark_latest.py` | Rerun latency for the 24 completed checkpoints |
 
-Run these commands from the repository root. From inside `scripts/`, you can also use `python run.py --all` or pass individual experiment names.
+### Saved Outputs
 
-### Prepare the datasets
+| Output | Location |
+| --- | --- |
+| ACDC run configuration | `runs/<experiment>/<timestamp>/configuration.json` |
+| YOLO checkpoints | `runs/<experiment>/<timestamp>/weights/` |
+| RT-DETR best model and processor | `runs/<experiment>/<timestamp>/best_model/` |
+| YOLO epoch metrics | `runs/<experiment>/<timestamp>/results.csv` |
+| RT-DETR epoch metrics | `runs/<experiment>/<timestamp>/training.csv` |
+| BDD training stage | `runs/<experiment>/<timestamp>/bdd100k_pretraining/` |
+| Accuracy evaluation | `runs/<experiment>/<timestamp>/evaluation/average_precision.csv` |
+| Original latency | `runs/<experiment>/<timestamp>/evaluation/latency.csv` |
+| Same-GPU latency rerun | `runs/<experiment>/<timestamp>/evaluation/latency_same_gpu/` |
+| IA previews and filter settings | Run-specific `refinements/` folders |
+| Comparison outputs | `comparisons/` |
 
-Place the extracted ACDC `rgb_anon/` and `gt_detection/` folders under `data/ACDC/`. For BDD100K, place the detection images under `data/BDD100k/images/train/` and `images/val/`, and place `bdd100k_labels_images_train.json` and `bdd100k_labels_images_val.json` under `data/BDD100k/labels/`. Run the exporter from the project directory:
+## Environment
 
-```powershell
-python -m scripts.preprocess
+The completed RunPod experiments used:
+
+| Package | Version |
+| --- | --- |
+| Python | 3.12.3 |
+| PyTorch | 2.8.0+cu128 |
+| torchvision | 0.23.0+cu128 |
+| Ultralytics | 8.4.173 |
+| Transformers | 5.22.2 |
+| TorchMetrics | 1.9.0 |
+| pycocotools | 2.0.11 |
+| SciPy | 1.18.1 |
+| OpenCV | 5.0.0.93 |
+| Matplotlib | 3.11.2 |
+
+Training used RTX PRO 6000 Blackwell GPUs across multiple pods. Final latency comparisons use one GPU and environment.
+
+On a RunPod image that already has the correct PyTorch and torchvision builds, preserve those versions when installing the remaining packages:
+
+```bash
+printf 'torch==2.8.0+cu128\ntorchvision==0.23.0+cu128\n' > /tmp/acdc-torch-constraints.txt
+
+python -m pip install -c /tmp/acdc-torch-constraints.txt \
+  ultralytics==8.4.173 \
+  transformers==5.22.2 \
+  torchmetrics==1.9.0 \
+  pycocotools==2.0.11 \
+  scipy==1.18.1 \
+  opencv-python==5.0.0.93 \
+  matplotlib==3.11.2
 ```
 
-### Run the experiments
+## Running the Project
 
-Train all configured experiments, or pass experiment names to run a subset:
+### Prepare Datasets Once
 
-```powershell
-python -m scripts.run --all
+Expected source locations:
+
+```text
+data/ACDC/rgb_anon/
+data/ACDC/gt_detection/
+data/BDD100k/images/train/
+data/BDD100k/images/val/
+data/BDD100k/labels/bdd100k_labels_images_train.json
+data/BDD100k/labels/bdd100k_labels_images_val.json
 ```
 
-```powershell
+For a fresh setup:
+
+```bash
+python -m scripts.preprocess --dataset acdc
+python -m scripts.preprocess --dataset bdd100k
+```
+
+Reuse prepared datasets when available. Do not repeat extraction or conversion before each experiment.
+
+On shared storage, preserve any original image directories referenced by exported symlinks.
+
+### Check Training Memory
+
+```bash
+python -m scripts.probe_memory
+```
+
+### Train an Experiment
+
+Example:
+
+```bash
+python -m scripts.run ia_yolo_augmented_acdc_only
+```
+
+Run selected experiments sequentially:
+
+```bash
 python -m scripts.run plain_yolo_baseline plain_yolo_augmented
 ```
 
-To resume only an interrupted YOLO or IA-YOLO experiment, pass its project-relative checkpoint path:
+Run all configured experiments:
 
-```powershell
+```bash
+python -m scripts.run --all
+```
+
+These commands start new training runs. Do not rerun them to generate graphs or latency measurements.
+
+BDD pretraining can take hours per experiment. Estimate runtime from actual epoch timings before launching a long queue.
+
+Do not let two pods train or resume the same run folder simultaneously.
+
+### Resume Interrupted YOLO or IA-YOLO Training
+
+```bash
 python -m scripts.run "runs/ia_yolo_baseline/<timestamp>/bdd100k_pretraining/weights/last.pt"
 ```
 
-The checkpoint identifies the experiment and stage. A BDD100K resume continues through ACDC fine-tuning. To queue additional fresh experiments, append any configured experiment names after the checkpoint in the order you want them to run. You can also pass experiment names alone as before. NOTE: Resuming training from incomplete sessions only works on the YOLO and IA-YOLO runs. It will not work for the RT-DETR runs.
+The checkpoint identifies the experiment and stage. Resuming BDD training continues through ACDC fine-tuning.
 
-Settings in `configs/experiments.json` apply to all models unless an experiment overrides them. The best BDD100K checkpoint initializes ACDC fine-tuning. Validation mAP50–95 selects the best checkpoint for each stage.
+Resume requires a checkpoint containing optimizer and epoch state. Finalized checkpoints may have that state removed.
 
-| Setting | BDD100K | ACDC |
-|---|---:|---:|
-| Input image size (long side) | 1280 | 1920 |
-| Physical batch size, YOLO and IA-YOLO | 4 | 1 |
-| Physical batch size, RT-DETR | 8 | 4 |
-| Maximum epochs | 30 | 100 |
-| Early-stopping patience | 5 | 10 |
+The current RT-DETR trainer does not support interrupted-training resume.
 
-The configurations use AdamW, an initial configured learning rate of 0.0001, a nominal batch size of 64, three warmup epochs, and seed 8. The shared `compute_training_map` setting defaults to `false`. Set it to `true` for an experiment to score the training images after each epoch. This will significantly increase training time.
+### Evaluate a Completed Run
 
-## Testing, Figures, and Metrics
-
-### Evaluate a checkpoint
-
-Each experiment creates a timestamped folder under `runs/<experiment>/`. The top-level folder contains the ACDC run and its `configuration.json`. The `bdd100k_pretraining/` subfolder contains the first training stage. To evaluate the selected ACDC checkpoint, replace the timestamp placeholder with the folder created by your run:
-
-```powershell
+```bash
 python -m scripts.evaluate "runs/plain_yolo_baseline/<timestamp>"
 ```
 
-Repeat for each run you want to compare. The evaluator writes `evaluation/average_precision.csv` inside each run folder, with overall, per-class, and per-weather scores.
+Pass the top-level ACDC run folder, including for experiments that used BDD pretraining.
 
-After saving AP, evaluation warms up on up to ten test frames and benchmarks every test image individually. Timing starts with decoded RGB pixels in memory and ends with CPU boxes, labels and scores, including restoration when enabled. The evaluation folder contains `latency_per_image.csv` and `latency.csv` (mean, median and 95th percentile in milliseconds). The comparison plot pairs mean latency with overall held-out mAP50–90.
+Evaluation saves test scores, latency summaries, per-image timings, and text logs.
 
-### Generate comparison figures
+### Rerun Latency for the Completed Experiments
 
-In `configs/comparisons.json`, map each display label to the corresponding evaluated run folder. Use the actual timestamp for each experiment:
-
-```json
-{
-  "runs": {
-    "YOLOv12 baseline": "runs/plain_yolo_baseline/<baseline_timestamp>",
-    "YOLOv12 augmented": "runs/plain_yolo_augmented/<augmented_timestamp>"
-  }
-}
+```bash
+python -u -m scripts.benchmark_latest
 ```
 
-```powershell
-python -m scripts.compare
+This runs inference only. It preserves original accuracy and latency files and writes the new timings into `evaluation/latency_same_gpu/`.
+
+Run the benchmark with no competing GPU workloads.
+
+### Generate Comparison Figures
+
+The selected current runs are recorded in:
+
+```text
+configs/comparisons_new.json
 ```
 
-The timestamped output under `comparisons/` includes `final_detection_performance.csv`, a per-class AP figure, per-stage loss and mAP curves, and a manifest identifying the input runs. Training-mAP figures appear only for stages with recorded values.
+Generate the repository’s standard comparison outputs with:
 
-**Reading the metrics.** Intersection over union (IoU) measures how closely a predicted box overlaps its labeled box. Validation mAP50–95 averages detection precision across classes and IoU thresholds from 0.50 through 0.95 in steps of 0.05. The project's held-out score, **mAP50–90**, uses thresholds through 0.90. Compare detectors using the same split and metric. The overall test score is computed on all 406 images; the weather columns show performance on fog, night, rain, and snow separately.
+```bash
+python -m scripts.compare --config configs/comparisons_new.json
+```
+
+The standard comparison script reads the original `evaluation/latency.csv` files. Final same-GPU latency figures require using the new `latency_same_gpu/` outputs; do not label the original mixed-pod timings as the final benchmark.
+
+## Reading the Metrics
+
+- **IoU:** overlap between a predicted box and its labeled box.
+- **AP:** precision-recall performance for one class.
+- **mAP:** AP averaged across classes.
+- **Validation mAP50–95:** IoU thresholds 0.50 through 0.95.
+- **Test mAP50–90:** IoU thresholds 0.50 through 0.90.
+- **Mean latency:** average processing time per image.
+- **Median latency:** middle processing time.
+- **P95 latency:** 95% of measured images finish within this time.
+
+Accuracy comparisons require the same split and metric. Speed comparisons require consistent hardware, precision, input size, timing boundaries, and postprocessing settings.
+
+## Limitations and Next Steps
+
+- Repeat training with additional seeds to assess variability.
+- Complete the same-GPU latency comparison before drawing final speed conclusions.
+- Investigate early validation peaks in the large ACDC-only IA models.
+- Retrieve BDD-stage epoch logs for complete pretraining curves.
+- Consider resolution–latency and accuracy–latency curves using saved checkpoints.
+- Evaluate optimized deployment settings separately from the current low-threshold FP32 benchmark.
