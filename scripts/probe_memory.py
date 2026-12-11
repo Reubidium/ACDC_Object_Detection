@@ -75,10 +75,10 @@ def build_yolo(settings, device):
     return model, step
 
 
-def build_rtdetr(settings, device):
-    from src.training.train_ViT import load_rtdetr_model
+def build_transformer(settings, device):
+    from src.training.train_ViT import load_transformer_detector
 
-    model = load_rtdetr_model(settings["checkpoint"], ACDC_CLASSES).to(device).train()
+    model = load_transformer_detector(settings, ACDC_CLASSES).to(device).train()
 
     def step(pixels, boxes, classes):
         labels = [
@@ -97,7 +97,7 @@ def probe(experiment, stage, settings, device, steps):
     height, width = padded_shape(stage, image_size)
     print(f"\n{experiment} | {stage} | batch {batch_size} | input {width}x{height}", flush=True)
 
-    build = build_rtdetr if settings["model"] == "rtdetr" else build_yolo
+    build = build_transformer if settings["model"] in {"rtdetr", "yolos"} else build_yolo
     model, step = build(settings, device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-6)
     use_amp = settings["amp"] and device.type == "cuda"

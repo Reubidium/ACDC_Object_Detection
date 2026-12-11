@@ -196,6 +196,42 @@
       "ACDC_batch_size": 4,
       "augmentation": true,
       "ACDC_dataset_only": true
+    },
+    "yolos_26m_baseline": {
+      "model": "yolos",
+      "checkpoint": "hustvl/yolos-small",
+      "max_grad_norm": 0.1,
+      "deterministic": false,
+      "BDD100K_batch_size": 1,
+      "ACDC_batch_size": 1
+    },
+    "yolos_26m_augmented": {
+      "model": "yolos",
+      "checkpoint": "hustvl/yolos-small",
+      "max_grad_norm": 0.1,
+      "deterministic": false,
+      "BDD100K_batch_size": 1,
+      "ACDC_batch_size": 1,
+      "augmentation": true
+    },
+    "yolos_26m_baseline_acdc_only": {
+      "model": "yolos",
+      "checkpoint": "hustvl/yolos-small",
+      "max_grad_norm": 0.1,
+      "deterministic": false,
+      "BDD100K_batch_size": 1,
+      "ACDC_batch_size": 1,
+      "ACDC_dataset_only": true
+    },
+    "yolos_26m_augmented_acdc_only": {
+      "model": "yolos",
+      "checkpoint": "hustvl/yolos-small",
+      "max_grad_norm": 0.1,
+      "deterministic": false,
+      "BDD100K_batch_size": 1,
+      "ACDC_batch_size": 1,
+      "augmentation": true,
+      "ACDC_dataset_only": true
     }
   }
 }

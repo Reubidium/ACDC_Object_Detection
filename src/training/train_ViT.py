@@ -10,7 +10,8 @@ import numpy as np
 from ultralytics.data.augment import RandomHSV
 from pathlib import Path
 from time import perf_counter
-from transformers import RTDetrV2ForObjectDetection
+from transformers import RTDetrV2ForObjectDetection, YolosImageProcessor
+from src.models.yolos import load_yolos_detector
 from PIL import Image, ImageOps
 import torch
 from torch.utils.data import DataLoader
@@ -226,7 +227,7 @@ def train_loop(loader, model, optimizer, scheduler, scaler, device, settings):
 
         loss_value = loss.detach().item()
         if not math.isfinite(loss_value):
-            raise RuntimeError(f"Non-finite RT-DETR loss at batch {step + 1}.")
+            raise RuntimeError(f"Non-finite detection loss at batch {step + 1}.")
         scaler.scale(loss * image_count / window_images).backward()
 
         if (step + 1) % accumulation == 0 or step + 1 == len(loader):
@@ -319,15 +320,21 @@ def save_training_plot(history, path):
     plt.close(figure)
 
 
-def train_rtdetr(settings, dataset_yaml, run_directory, previews=None):
-    """Fine-tune RT-DETRv2 and return the best validation checkpoint directory."""
+def load_transformer_detector(settings, class_names):
+    if settings["model"] == "yolos":
+        return load_yolos_detector(settings["checkpoint"], class_names)
+    return load_rtdetr_model(settings["checkpoint"], class_names)
+
+
+def train_transformer_detector(settings, dataset_yaml, run_directory, previews=None):
+    """Fine-tune a transformer detector and return the best validation checkpoint directory."""
     required_packages = ("transformers", "torchmetrics", "pycocotools")
     missing = [package for package in required_packages if find_spec(package) is None]
     if missing:
-        raise ModuleNotFoundError(f"RT-DETR training requires: {', '.join(missing)}")
+        raise ModuleNotFoundError(f"Transformer training requires: {', '.join(missing)}")
 
     if settings["optimizer"].lower() != "adamw":
-        raise ValueError("The RT-DETR trainer supports AdamW.")
+        raise ValueError("The transformer trainer supports AdamW.")
 
     requested_device = settings["device"]
     if requested_device == "auto":
@@ -337,7 +344,8 @@ def train_rtdetr(settings, dataset_yaml, run_directory, previews=None):
     set_seed(settings["seed"], deterministic=settings["deterministic"])
 
     train_images, val_images, class_names = read_rtdetr_dataset_config(dataset_yaml)
-    processor = RTDetrImageProcessor.from_pretrained(
+    processor_type = YolosImageProcessor if settings["model"] == "yolos" else RTDetrImageProcessor
+    processor = processor_type.from_pretrained(
         settings["checkpoint"], do_resize=False, do_pad=False
     )
     train_dataset = RTDetrDataset(train_images, processor, settings["image_size"])
@@ -354,7 +362,7 @@ def train_rtdetr(settings, dataset_yaml, run_directory, previews=None):
         recipe = settings["augmentation_settings"]
         unsupported = recipe.keys() - {"hsv_h", "hsv_s", "hsv_v", "fliplr"}
         if unsupported:
-            raise ValueError(f"Unsupported RT-DETR augmentations: {sorted(unsupported)}")
+            raise ValueError(f"Unsupported training augmentations: {sorted(unsupported)}")
         train_dataset.hsv = RandomHSV(recipe.get("hsv_h", 0), recipe.get("hsv_s", 0), recipe.get("hsv_v", 0))
         train_dataset.flip_probability = recipe.get("fliplr", 0)
 
@@ -373,7 +381,7 @@ def train_rtdetr(settings, dataset_yaml, run_directory, previews=None):
     val_loader = DataLoader(val_dataset, shuffle=False, **loader_options)
     metric = MeanAveragePrecision(box_format="xyxy")
 
-    model = load_rtdetr_model(settings["checkpoint"], class_names).to(device)
+    model = load_transformer_detector(settings, class_names).to(device)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=settings["learning_rate"], weight_decay=settings["weight_decay"]
     )
@@ -403,7 +411,7 @@ def train_rtdetr(settings, dataset_yaml, run_directory, previews=None):
         for epoch in range(1, settings["epochs"] + 1):
             started_at = perf_counter()
             learning_rate = optimizer.param_groups[0]["lr"]
-            print(f"\nRT-DETR | Epoch {epoch}/{settings['epochs']}")
+            print(f"\n{settings['model']} | Epoch {epoch}/{settings['epochs']}")
             loss = train_loop(train_loader, model, optimizer, scheduler, scaler, device, settings)
             val_map, val_map50, val_loss = eval_loop(val_loader, model, processor, metric, device, compute_loss=True)
             train_map = None

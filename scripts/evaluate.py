@@ -158,17 +158,18 @@ def make_yolo_predictor(checkpoint, image_size, device, class_names):
     return predict
 
 
-def make_rtdetr_predictor(checkpoint, image_paths, image_size, device, class_names):
+def make_transformer_predictor(checkpoint, image_paths, image_size, device, class_names, model_type):
     """Predict on the held-out images and return boxes in original image pixels."""
-    from transformers import RTDetrImageProcessor, RTDetrV2ForObjectDetection
+    from transformers import RTDetrImageProcessor, RTDetrV2ForObjectDetection, YolosImageProcessor, YolosForObjectDetection
 
     from src.training.train_ViT import RTDetrDataset, clip_rtdetr_detections
 
-    processor = RTDetrImageProcessor.from_pretrained(checkpoint, local_files_only=True)
-    model = RTDetrV2ForObjectDetection.from_pretrained(checkpoint, local_files_only=True)
+    processor_cls, model_cls = (YolosImageProcessor, YolosForObjectDetection) if model_type == "yolos" else (RTDetrImageProcessor, RTDetrV2ForObjectDetection)
+    processor = processor_cls.from_pretrained(checkpoint, local_files_only=True)
+    model = model_cls.from_pretrained(checkpoint, local_files_only=True)
     model_class_names = {int(index): name for index, name in model.config.id2label.items()}
     if model_class_names != dict(enumerate(class_names)):
-        raise ValueError("The saved RT-DETR class order does not match the dataset YAML.")
+        raise ValueError("The saved detector class order does not match the dataset YAML.")
     model = model.to(device).eval()
     dataset = RTDetrDataset(image_paths[0].parent, processor, image_size)
 
@@ -176,7 +177,7 @@ def make_rtdetr_predictor(checkpoint, image_paths, image_size, device, class_nam
         original_width, original_height = frame.size
         image, resized_width, resized_height = dataset.prepare_frame(frame)
 
-        # RT-DETR predicts against the padded canvas used during training.
+        # The detector predicts against the padded canvas used during training.
         inputs = processor(images=image, do_resize=False, do_pad=False, return_tensors="pt")
         target_sizes = torch.tensor([[image.height, image.width]], device=device)
         with torch.inference_mode():
@@ -254,7 +255,7 @@ def evaluate_run(run_directory, requested_device):
     if device == "auto":
         if torch.cuda.is_available():
             device = "cuda"
-        elif model_type != "rtdetr" and torch.backends.mps.is_available():
+        elif model_type not in {"rtdetr", "yolos"} and torch.backends.mps.is_available():
             device = "mps"
         else:
             device = "cpu"
@@ -274,8 +275,8 @@ def evaluate_run(run_directory, requested_device):
     device = torch.device(f"cuda:{device}" if str(device).isdecimal() else device)
     if model_type in {"yolo", "ia_yolo"}:
         detector = make_yolo_predictor(checkpoint, settings["image_size"], device, class_names)
-    elif model_type == "rtdetr":
-        detector = make_rtdetr_predictor(checkpoint, image_paths, settings["image_size"], device, class_names)
+    elif model_type in {"rtdetr", "yolos"}:
+        detector = make_transformer_predictor(checkpoint, image_paths, settings["image_size"], device, class_names, model_type)
     else:
         raise ValueError(f"Unsupported model type: {model_type}")
 

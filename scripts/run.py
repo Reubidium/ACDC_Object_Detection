@@ -136,7 +136,7 @@ def train(run_directory, configuration, resume_from=None):
     root = run_directory.parent if configuration["dataset"] == "BDD100K" else run_directory
     with terminal_log(root / "training.txt"):
         checkpoint = train_stage(run_directory, configuration, resume_from)
-        metrics = "training.csv" if configuration["settings"]["model"] == "rtdetr" else "results.csv"
+        metrics = "training.csv" if configuration["settings"]["model"] in {"rtdetr", "yolos"} else "results.csv"
         if (run_directory / metrics).is_file():
             print_results(run_directory / metrics)
         return checkpoint
