@@ -517,6 +517,13 @@ Accuracy comparisons require the same split and metric. Speed comparisons requir
 
 **Brian Panek** - Helped guide and develop the initial research question by conducting research on relevant published object detection experiments. Helped build the code to create the IA-YOLO filters in PyTorch and integrate them into a YOLOv12 backbone. Ran experiments under different conditions and model configurations on RunPod. Expanded latency and testing scripts for use in the RunPod environment. Built tables, charts, and graphs to display the final results and contributed to proofreading and editing the final report.
 
-**Ruben Philips** - Developed the experimental design and implemented the source code for dataset preprocessing, model training, evaluation, logging, and comparison of experimental results. Conducted preliminary tests and experiments on a local GPU to verify the functionality, reliability, and portability of the scripts across computing environments.
+**Ruben Philips** - Developed the experimental design and implemented the source code for dataset preprocessing,
+model training, evaluation, logging, and comparison of experimental results. Streamlined the experimental workflow
+into reusable Python scripts and JSON configuration files, making it easy to organize, configure, and execute all
+experiments. Conducted preliminary tests and experiments on a local GPU to verify the functionality, reliability, and
+portability of the scripts across computing environments. Maintained the source code and documentation on GitHub.
+Organized datasets, trained models, logs, and evaluation results on Hugging Face. Contributed to revising sections
+throughout the final paper, ensuring that the documented methods and results accurately reflected implementations
+and experimental findings
 
 **Ziyu (Yvonne) Lin** - Helped develop and implement experiments for dataset preprocessing, model training, and performance evaluation, as well as analyze and compare some experimental results. Created the presentation slides and contributed to the writing, organization, and refinement of the final research report.
