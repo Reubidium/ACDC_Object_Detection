@@ -35,7 +35,7 @@ YOLO12s was excluded to keep the comparison closer to the available RT-DETR mode
 | BDD → ACDC | Baseline | Complete | Complete | Complete | Complete | Complete | Complete |
 | BDD → ACDC | Augmented | Complete | Complete | Complete | Complete | Complete | Complete |
 
-The final latency rerun measures all checkpoints on one GPU. Its results will replace the timings collected on different pods.
+We measured latency for all 24 checkpoints on the same GPU.
 
 Earlier results using mismatched physical batch sizes are superseded and are not included in the current accuracy tables.
 
@@ -135,10 +135,7 @@ Weather scores are computed separately for each condition. Overall mAP is comput
 
 ![Test AP by object class for all 24 experiments](docs/figures/new_results/class_accuracy.png)
 
-The full overall, weather, and class results are saved in:
-
-- [accuracy_all_24.csv](comparisons/new_results/accuracy_all_24.csv)
-- [paired_gains_pp.csv](comparisons/new_results/paired_gains_pp.csv)
+Each [archived run](https://huggingface.co/datasets/Novacrantz/Adverse_Weather_Object_Detection/tree/main/runs) stores overall, weather, and class results in `evaluation/average_precision.csv`.
 
 ### Training Progress and Early Validation Peaks
 
@@ -156,11 +153,11 @@ Declining training loss without improving validation accuracy can indicate limit
 
 YOLO and RT-DETR use different loss definitions. Their absolute loss values should not be compared directly.
 
-Training-set mAP was disabled for the new runs. BDD-stage epoch logs were not included in the current review export, so BDD learning curves are not shown here.
+Training-set mAP was disabled for the new runs. BDD-stage epoch logs are available under `bdd100k_pretraining/` in the two-stage runs.
 
-### Latency — Same-GPU Results Pending
+### Latency — Same-GPU Results
 
-Final speed comparisons will use the new single-GPU rerun rather than timings collected across different pods.
+Final speed comparisons use the same-GPU measurements in `evaluation/latency_same_gpu/`.
 
 The benchmark follows the existing repository protocol:
 
@@ -284,7 +281,7 @@ The pretrained detection heads are adapted to the eight shared project classes.
 | RT-DETRv2-S | `rtdetr_baseline` | `rtdetr_augmented` |
 | YOLO12l | `plain_yolo12l_baseline` | `plain_yolo12l_augmented` |
 | IA-YOLO12l | `ia_yolo12l_baseline` | `ia_yolo12l_augmented` |
-| RT-DETRv2-M* r34 | `rtdetr_m_baseline` | `rtdetr_m_augmented` |
+| RT-DETRv2-M* r34 | `rtdetr_large_baseline` | `rtdetr_large_augmented` |
 
 Add `_acdc_only` to skip BDD pretraining.
 
@@ -312,6 +309,8 @@ The shared training recipe uses:
 Validation and test images are not randomly augmented.
 
 ### Shared Training Settings
+
+To match the RunPod settings below, set `BDD100K_batch_size` to 16, `ACDC_batch_size` to 4, and `dataloader_workers` to 8 in [configs/experiments.json](configs/experiments.json), including the RT-DETRv2 batch size overrides.
 
 | Setting | BDD100K | ACDC |
 | --- | ---: | ---: |
@@ -351,7 +350,6 @@ python -m scripts.<script_name>
 | `scripts/run.py` | Train an experiment or resume supported YOLO training |
 | `scripts/evaluate.py` | Calculate test accuracy and latency |
 | `scripts/compare.py` | Generate comparison tables and figures |
-| `scripts/benchmark_latest.py` | Rerun latency for the 24 completed checkpoints |
 
 ### Saved Outputs
 
@@ -483,28 +481,14 @@ Pass the top-level ACDC run folder, including for experiments that used BDD pret
 
 Evaluation saves test scores, latency summaries, per-image timings, and text logs.
 
-### Rerun Latency for the Completed Experiments
-
-```bash
-python -u -m scripts.benchmark_latest
-```
-
-This runs inference only. It preserves original accuracy and latency files and writes the new timings into `evaluation/latency_same_gpu/`.
-
 Run the benchmark with no competing GPU workloads.
 
 ### Generate Comparison Figures
 
-The selected current runs are recorded in:
-
-```text
-configs/comparisons_new.json
-```
-
-Generate the repository’s standard comparison outputs with:
+Update the run paths in [configs/comparisons.json](configs/comparisons.json) to point to the experiments you want to compare.
 
 ```bash
-python -m scripts.compare --config configs/comparisons_new.json
+python -m scripts.compare --config configs/comparisons.json
 ```
 
 The standard comparison script reads the original `evaluation/latency.csv` files. Final same-GPU latency figures require using the new `latency_same_gpu/` outputs; do not label the original mixed-pod timings as the final benchmark.
@@ -525,8 +509,6 @@ Accuracy comparisons require the same split and metric. Speed comparisons requir
 ## Limitations and Next Steps
 
 - Repeat training with additional seeds to assess variability.
-- Complete the same-GPU latency comparison before drawing final speed conclusions.
 - Investigate early validation peaks in the large ACDC-only IA models.
-- Retrieve BDD-stage epoch logs for complete pretraining curves.
 - Consider resolution–latency and accuracy–latency curves using saved checkpoints.
 - Evaluate optimized deployment settings separately from the current low-threshold FP32 benchmark.
